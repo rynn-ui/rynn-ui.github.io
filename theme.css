@@ -1142,7 +1142,7 @@ ul {
 .plugin-grid,
 .app-grid {
   display: grid;
-  gap: 18px;
+  gap: 10px;
   max-width: 1000px;
   margin-inline: auto;
 }
@@ -1295,6 +1295,114 @@ ul {
   align-items: flex-start;
   gap: 8px;
   min-width: 0;
+}
+
+.plugin-card.play-row-card,
+.app-card.play-row-card {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 14px 16px;
+  cursor: pointer;
+}
+
+.play-row-card .play-list-thumb {
+  width: 64px;
+  height: 64px;
+  flex: 0 0 auto;
+  aspect-ratio: 1 / 1;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.play-list-body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.play-list-title {
+  font-size: 1rem;
+  font-weight: 750;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.play-list-title a {
+  text-decoration: none;
+}
+
+.play-list-title a:hover {
+  color: var(--brand);
+}
+
+.play-list-desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--text-soft);
+  font-size: 0.85rem;
+  line-height: 1.38;
+}
+
+.play-list-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.play-list-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.play-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--text-soft);
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.play-meta-star svg {
+  width: 12px;
+  height: 12px;
+  color: var(--brand);
+}
+
+.play-meta-text {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.play-row-cta {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 0.84rem;
 }
 
 .app-versions {
@@ -2365,8 +2473,10 @@ ul {
     align-items: end;
   }
 
-  .plugin-grid {
+  .plugin-grid,
+  .app-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
   }
 
   .detail-hero {
@@ -2390,8 +2500,7 @@ ul {
 }
 
 @media (min-width: 1024px) {
-  .admin-grid,
-  .plugin-grid {
+  .admin-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }

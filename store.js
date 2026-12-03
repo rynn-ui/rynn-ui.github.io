@@ -413,10 +413,12 @@
     return { kind: "default", badge: "SHADER PACK", bg: "#0a173d", primary: "#1836b8", accent: "#60a5fa", secondary: "#93c5fd" };
   }
 
-  function createEffectPreview(plugin) {
+  function createEffectPreview(plugin, compact) {
     var canvas = node("canvas", "effect-preview-canvas");
-    canvas.width = 640;
-    canvas.height = 360;
+    var w = compact ? 256 : 640;
+    var h = compact ? 256 : 360;
+    canvas.width = w;
+    canvas.height = h;
     canvas.setAttribute("aria-label", (plugin && plugin.name ? plugin.name : "Plugin") + " effect preview");
     var ctx = canvas.getContext && canvas.getContext("2d");
     if (!ctx) {
@@ -425,18 +427,27 @@
 
     var info = classifyEffect(plugin || {});
     var seed = hashSeed(plugin && (plugin.id || plugin.name));
-    var w = 640;
-    var h = 360;
-    var cx = 320 + ((seed % 7) - 3) * 14;
-    var cy = 165 + (((seed >> 4) % 5) - 2) * 8;
+    var cx = w / 2 + ((seed % 7) - 3) * (compact ? 5 : 14);
+    var cy = (compact ? h / 2 : 165) + (((seed >> 4) % 5) - 2) * (compact ? 4 : 8);
+    var sxRatio = w / 640;
+    var syRatio = h / 360;
 
     ctx.fillStyle = info.bg;
     ctx.fillRect(0, 0, w, h);
 
+    if (compact) {
+      ctx.save();
+      ctx.scale(w / 360, h / 360);
+      cx = 180;
+      cy = 180;
+      w = 360;
+      h = 360;
+    }
+
     // Subtle background dot grid
     ctx.fillStyle = "rgba(148, 163, 184, 0.14)";
     for (var gx = 32; gx < w; gx += 32) {
-      for (var gy = 28; gy < h - 40; gy += 32) {
+      for (var gy = 28; gy < (compact ? h : h - 40); gy += 32) {
         ctx.fillRect(gx, gy, 2, 2);
       }
     }
@@ -582,6 +593,11 @@
     }
     ctx.restore();
 
+    if (compact) {
+      ctx.restore();
+      return canvas;
+    }
+
     // Bottom info strip showing effect category & actual effect names
     ctx.fillStyle = "rgba(7, 14, 38, 0.84)";
     ctx.fillRect(0, h - 78, w, 78);
@@ -613,7 +629,7 @@
     return canvas;
   }
 
-  function media(url, alt, className, plugin) {
+  function media(url, alt, className, plugin, compact) {
     var box = node("div", className || "plugin-shot");
     var imageURL = safeUrl(url);
     if (imageURL) {
@@ -625,7 +641,7 @@
       image.referrerPolicy = "no-referrer";
       box.appendChild(image);
     } else if (plugin) {
-      var previewCanvas = createEffectPreview(plugin);
+      var previewCanvas = createEffectPreview(plugin, compact);
       if (previewCanvas) {
         box.appendChild(previewCanvas);
       } else {
@@ -672,57 +688,61 @@
     return link;
   }
 
-  function pluginCard(plugin) {
-    var card = node("article", "plugin-card card");
-    card.appendChild(media(plugin.screenshotURL, plugin.name + " preview", "plugin-shot", plugin));
-
-    var body = node("div", "plugin-body");
-    var chips = node("div", "plugin-chips");
-    chips.appendChild(chip(plugin.type));
-    chips.appendChild(chip("v" + plugin.version));
-    if (plugin.featured) {
-      chips.appendChild(chip("Featured", "chip-accent"));
+  function makePlayMetaPill(text, withStar) {
+    var pill = node("span", "play-meta-pill");
+    pill.appendChild(node("span", null, text));
+    if (withStar) {
+      pill.appendChild(icon("star", "play-meta-star"));
     }
-    body.appendChild(chips);
+    return pill;
+  }
 
-    var title = node("h3", "plugin-title");
+  function bindCardNavigation(card, href) {
+    card.addEventListener("click", function (event) {
+      var t = event.target;
+      if (t && typeof t.closest === "function" && t.closest("a, button")) {
+        return;
+      }
+      window.location.href = href;
+    });
+  }
+
+  function pluginCard(plugin) {
+    var card = node("article", "plugin-card card play-row-card");
+    var detailUrl = "plugin.html?id=" + encodeURIComponent(plugin.id);
+    card.appendChild(media(plugin.screenshotURL, plugin.name + " preview", "plugin-shot play-list-thumb", plugin, true));
+
+    var body = node("div", "play-list-body");
+    var title = node("h3", "play-list-title");
     var titleLink = node("a", null, plugin.name);
-    titleLink.href = "plugin.html?id=" + encodeURIComponent(plugin.id);
+    titleLink.href = detailUrl;
     title.appendChild(titleLink);
     body.appendChild(title);
-    body.appendChild(node("p", "plugin-author", "by " + plugin.author));
 
-    if (plugin.description) {
-      body.appendChild(node("p", "plugin-description", shortText(plugin.description, 150)));
-    }
+    var descText = plugin.description
+      ? shortText(plugin.description, 120)
+      : ("by " + (plugin.author || "Keyflaw") + (plugin.effects.length ? " - " + plugin.effects.slice(0, 3).join(", ") : ""));
+    body.appendChild(node("p", "play-list-desc", descText));
 
-    if (plugin.effects.length) {
-      var effects = node("div", "effect-chips");
-      plugin.effects.slice(0, 4).forEach(function (effect) {
-        effects.appendChild(chip(effect, "chip-small"));
-      });
-      body.appendChild(effects);
-    }
+    var bottom = node("div", "play-list-foot");
+    var meta = node("div", "play-list-meta");
+    var ratingLabel = plugin.ratingCount > 0 && plugin.ratingAvg > 0 ? plugin.ratingAvg.toFixed(1) : "New";
+    meta.appendChild(makePlayMetaPill(ratingLabel, true));
+    meta.appendChild(makePlayMetaPill("." + plugin.type + " v" + plugin.version));
+    var dlSpan = node("span", "play-meta-text");
+    var dlNum = node("span", null, formatNumber(plugin.downloadCount));
+    dlNum.setAttribute("data-downloads-for", plugin.id);
+    dlSpan.appendChild(dlNum);
+    dlSpan.appendChild(node("span", null, " DL"));
+    meta.appendChild(dlSpan);
+    bottom.appendChild(meta);
 
-    var meta = node("div", "plugin-meta");
-    meta.appendChild(ratingNode(plugin));
-    var downloads = node("span", "stat");
-    downloads.appendChild(icon("download", "stat-icon"));
-    var downloadCount = node("span", null, formatNumber(plugin.downloadCount));
-    downloadCount.setAttribute("data-downloads-for", plugin.id);
-    downloads.appendChild(downloadCount);
-    downloads.appendChild(node("span", null, " downloads"));
-    meta.appendChild(downloads);
-    body.appendChild(meta);
-
-    var actions = node("div", "plugin-actions");
-    actions.appendChild(downloadNode(plugin));
-    var details = node("a", "btn btn-ghost btn-small", "Details");
-    details.href = "plugin.html?id=" + encodeURIComponent(plugin.id);
-    actions.appendChild(details);
-    body.appendChild(actions);
+    var dlBtn = downloadNode(plugin, "play-row-cta");
+    bottom.appendChild(dlBtn);
+    body.appendChild(bottom);
 
     card.appendChild(body);
+    bindCardNavigation(card, detailUrl);
     return card;
   }
 
@@ -968,9 +988,9 @@
   }
 
   function appCard(appItem) {
-    var card = node("article", "app-card card play-app-card");
-    var head = node("div", "app-head");
-    var iconBox = node("div", "app-icon play-app-icon");
+    var detailUrl = "app.html?id=" + encodeURIComponent(appItem.id);
+    var card = node("article", "app-card card play-row-card");
+    var iconBox = node("div", "app-icon play-list-thumb");
     var iconURL = safeUrl(appItem.iconURL);
     if (iconURL) {
       var image = node("img");
@@ -982,50 +1002,40 @@
     } else {
       iconBox.appendChild(icon("app"));
     }
-    head.appendChild(iconBox);
+    card.appendChild(iconBox);
 
     var versions = appItem.versions.slice();
     var latest = versions[0] || null;
 
-    var copy = node("div", "app-copy");
-    var titleRow = node("div", "play-title-row");
-    var title = node("h3", "app-title");
+    var body = node("div", "play-list-body");
+    var title = node("h3", "play-list-title");
     var titleLink = node("a", null, appItem.name);
-    titleLink.href = "app.html?id=" + encodeURIComponent(appItem.id);
+    titleLink.href = detailUrl;
     title.appendChild(titleLink);
-    titleRow.appendChild(title);
-    titleRow.appendChild(chip("Official", "chip-small chip-accent"));
-    copy.appendChild(titleRow);
-    copy.appendChild(node("p", "play-dev", "Keyflaw Official"));
-    if (appItem.description) {
-      copy.appendChild(node("p", "plugin-description", appItem.description));
+    body.appendChild(title);
+
+    var descText = appItem.description ? shortText(appItem.description, 120) : "Keyflaw Official Android build";
+    body.appendChild(node("p", "play-list-desc", descText));
+
+    var bottom = node("div", "play-list-foot");
+    var meta = node("div", "play-list-meta");
+    meta.appendChild(makePlayMetaPill("Official", true));
+    meta.appendChild(makePlayMetaPill(latest ? "v" + latest.version : "APK"));
+    if (latest && latest.size) {
+      meta.appendChild(node("span", "play-meta-text", formatSize(latest.size)));
+    } else {
+      var dlSpan = node("span", "play-meta-text");
+      var dlCount = node("span", null, formatNumber(appItem.downloadCount));
+      dlCount.setAttribute("data-downloads-for", appItem.id);
+      dlSpan.appendChild(dlCount);
+      dlSpan.appendChild(node("span", null, " DL"));
+      meta.appendChild(dlSpan);
     }
-    head.appendChild(copy);
-    card.appendChild(head);
+    bottom.appendChild(meta);
 
-    var stats = node("div", "play-stats");
-    var dlStat = node("div", "play-stat");
-    var dlCount = node("strong", null, formatNumber(appItem.downloadCount));
-    dlCount.setAttribute("data-downloads-for", appItem.id);
-    dlStat.appendChild(dlCount);
-    dlStat.appendChild(node("span", null, "Downloads"));
-    stats.appendChild(dlStat);
-
-    var verStat = node("div", "play-stat");
-    verStat.appendChild(node("strong", null, latest ? "v" + latest.version : "Soon"));
-    verStat.appendChild(node("span", null, "Latest"));
-    stats.appendChild(verStat);
-
-    var sizeStat = node("div", "play-stat");
-    sizeStat.appendChild(node("strong", null, latest ? formatSize(latest.size) : "APK"));
-    sizeStat.appendChild(node("span", null, "Package"));
-    stats.appendChild(sizeStat);
-    card.appendChild(stats);
-
-    var actions = node("div", "play-actions");
-    var installBtn = node("a", "btn btn-primary play-install-btn");
+    var installBtn = node("a", "btn btn-primary btn-small play-row-cta play-install-btn");
     installBtn.appendChild(icon("download"));
-    installBtn.appendChild(node("span", null, latest ? "Install v" + latest.version : "Install APK"));
+    installBtn.appendChild(node("span", null, latest ? "Install" : "Soon"));
     var latestUrl = latest ? safeUrl(latest.releaseAssetURL) : "";
     if (!latestUrl) {
       installBtn.href = "#";
@@ -1038,39 +1048,11 @@
       configureDownloadLink(installBtn, latestUrl);
       installBtn.setAttribute("data-download-app", appItem.id);
     }
-    actions.appendChild(installBtn);
+    bottom.appendChild(installBtn);
+    body.appendChild(bottom);
 
-    var detailsLink = node("a", "btn btn-ghost", "Release notes");
-    detailsLink.href = "app.html?id=" + encodeURIComponent(appItem.id);
-    actions.appendChild(detailsLink);
-    card.appendChild(actions);
-
-    var details = node("details", "app-versions");
-    var summary = node("summary", "app-versions-summary", latest && latest.changelog ? "What's new & version history" : "Version history");
-    details.appendChild(summary);
-    var host = node("div", "app-versions-body");
-    details.appendChild(host);
-
-    if (versions.length) {
-      renderAppVersions(host, versions, appItem.id);
-      details.dataset.loaded = "1";
-    } else {
-      host.appendChild(node("p", "hint", "Open to load versions."));
-      details.addEventListener("toggle", function () {
-        if (!details.open || details.dataset.loaded) {
-          return;
-        }
-        details.dataset.loaded = "1";
-        host.replaceChildren(node("p", "hint", "Loading versions..."));
-        loadAppVersions(appItem.id).then(function (loaded) {
-          renderAppVersions(host, loaded, appItem.id);
-        }).catch(function () {
-          host.replaceChildren(node("p", "hint", "Versions could not load right now."));
-        });
-      });
-    }
-
-    card.appendChild(details);
+    card.appendChild(body);
+    bindCardNavigation(card, detailUrl);
     return card;
   }
 

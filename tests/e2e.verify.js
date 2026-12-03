@@ -598,6 +598,7 @@ class CDP {
     await go("/index.html", `document.querySelectorAll(".app-card").length === 1 && !document.querySelector('a.nav-link[href="admin.html"]').hidden`);
     assert.equal(await cdp.eval(`Boolean(document.querySelector("#plugins"))`), false);
     assert.equal(await cdp.eval(`(() => { const a = document.querySelector(".play-install-btn"); return a.getAttribute("target") === "_blank" && a.getAttribute("rel") === "noopener noreferrer" && !a.hasAttribute("download"); })()`), true, "External APK link must open in new tab safely");
+    assert.equal(await cdp.eval(`(() => { const c = document.querySelector(".app-card"); const th = c.querySelector(".play-list-thumb"); return getComputedStyle(c).flexDirection === "row" && Math.round(th.getBoundingClientRect().width) === 64; })()`), true, "App cards must use compact 64px horizontal Play row layout");
     assert.equal(await cdp.eval(`document.querySelector(".auth-signin").hidden && getComputedStyle(document.querySelector(".auth-signin")).display === "none"`), true, "Sign in button must be hidden when signed in");
     assert.notEqual(await cdp.eval(`getComputedStyle(document.querySelector('a.nav-link[href="admin.html"]')).display`), "none");
     await cdp.eval(`document.querySelector("[data-theme-toggle]").click()`);
