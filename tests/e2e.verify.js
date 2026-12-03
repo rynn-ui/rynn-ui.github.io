@@ -741,6 +741,7 @@ class CDP {
 
     backend.setUser("user1");
     await go("/my-uploads.html", `document.querySelectorAll(".upload-item").length >= 2`);
+    assert.equal(await cdp.eval(`(() => { const r = document.querySelector(".upload-row-main"); const th = r && r.querySelector(".play-list-thumb"); return Boolean(r && th && getComputedStyle(r).flexDirection === "row" && Math.round(th.getBoundingClientRect().width) === 64); })()`), true, "My Uploads cards must use compact 64px horizontal Play row layout");
     assert.ok(await cdp.eval(`document.body.innerText.includes("Missing preview screenshot")`), "Reject reason missing in my-uploads");
     assert.ok(await cdp.eval(`Array.from(document.querySelectorAll("button, a")).some(el => el.textContent.trim() === "Manage")`), "Manage button missing in my-uploads");
     assert.ok(await cdp.eval(`Array.from(document.querySelectorAll("button, a")).some(el => el.textContent.trim() === "Release new version")`), "Release new version link missing in my-uploads");

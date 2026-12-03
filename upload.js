@@ -1048,53 +1048,57 @@
   }
 
   function renderSubmissionCard(item, user, reloadList) {
-    var card = el("article", "card panel upload-item");
-    var head = el("div", "upload-item-head");
-    var chips = el("div", "plugin-chips");
-    chips.appendChild(el("span", "chip chip-small", item.type || "kfpack"));
-    chips.appendChild(el("span", "chip chip-small", "v" + (item.version || "1.0.0")));
-    chips.appendChild(el("span", statusChipClass(item.status), item.status || "pending"));
-    head.appendChild(chips);
-    if (item.submittedAt) {
-      head.appendChild(el("span", "hint", formatDate(item.submittedAt)));
-    }
-    card.appendChild(head);
+    var card = el("article", "card upload-item");
+    var rowMain = el("div", "upload-row-main");
 
-    var titleRow = el("div", "published-app-main");
+    var thumb = el("div", "app-icon play-list-thumb");
     if (item.screenshotURL) {
-      var logoThumb = el("img", "published-app-thumb");
+      var logoThumb = el("img");
       logoThumb.src = safeUrl(item.screenshotURL);
       logoThumb.alt = "";
-      titleRow.appendChild(logoThumb);
+      logoThumb.loading = "lazy";
+      logoThumb.referrerPolicy = "no-referrer";
+      thumb.appendChild(logoThumb);
+    } else {
+      thumb.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg>';
     }
-    var titleText = el("div", "admin-team-text");
-    titleText.appendChild(el("h3", "upload-item-title", item.name || item.id));
-    titleText.appendChild(el("span", "hint", item.id));
-    titleRow.appendChild(titleText);
-    card.appendChild(titleRow);
+    rowMain.appendChild(thumb);
+
+    var body = el("div", "play-list-body");
+    var titleRow = el("div", "play-list-title-row");
+    var titleNode = el("h3", "play-list-title", item.name || item.id);
+    titleRow.appendChild(titleNode);
+    titleRow.appendChild(el("span", statusChipClass(item.status) + " play-meta-pill upload-status-pill", item.status || "pending"));
+    body.appendChild(titleRow);
 
     if (item.description) {
-      card.appendChild(el("p", "plugin-description", item.description));
+      body.appendChild(el("p", "play-list-desc", item.description));
     }
 
-    if (item.status === "rejected" && item.rejectReason) {
-      var reason = el("div", "notice-box is-danger");
-      reason.appendChild(el("strong", null, "Rejection reason"));
-      reason.appendChild(el("p", null, item.rejectReason));
-      card.appendChild(reason);
+    var meta = el("div", "play-list-meta");
+    meta.appendChild(el("span", "play-meta-pill", item.type || "kfpack"));
+    meta.appendChild(el("span", "play-meta-pill", "v" + (item.version || "1.0.0")));
+    if (item.submittedAt) {
+      meta.appendChild(el("span", "play-meta-text", formatDate(item.submittedAt)));
     }
+    body.appendChild(meta);
 
-    var actions = el("div", "plugin-actions");
-    var manageBtn = el("button", "btn btn-ghost btn-small", "Manage");
+    var actions = el("div", "upload-row-actions");
+    var manageBtn = el("button", "btn btn-ghost btn-compact", "Manage");
     manageBtn.type = "button";
     actions.appendChild(manageBtn);
 
+    var versionsBtn = el("button", "btn btn-ghost btn-compact", "Versions");
+    versionsBtn.type = "button";
+    versionsBtn.hidden = true;
+    actions.appendChild(versionsBtn);
+
     if (item.status === "approved") {
-      var viewLink = el("a", "btn btn-ghost btn-small", "View in store");
+      var viewLink = el("a", "btn btn-ghost btn-compact", "View in store");
       viewLink.href = "plugin.html?id=" + encodeURIComponent(item.id);
       actions.appendChild(viewLink);
 
-      var updateLink = el("a", "btn btn-primary btn-small", "Release new version");
+      var updateLink = el("a", "btn btn-primary btn-compact", "Release new version");
       updateLink.href = "upload.html?update=" + encodeURIComponent(item.id);
       if (state.eligibility.pending || state.eligibility.banned || state.eligibility.remainingToday <= 0) {
         updateLink.setAttribute("aria-disabled", "true");
@@ -1102,12 +1106,12 @@
       }
       actions.appendChild(updateLink);
     } else if (item.status === "rejected" && !state.eligibility.pending && !state.eligibility.banned && state.eligibility.remainingToday > 0) {
-      var retryLink = el("a", "btn btn-ghost btn-small", "Submit updated package");
+      var retryLink = el("a", "btn btn-primary btn-compact", "Submit updated package");
       retryLink.href = "upload.html";
       actions.appendChild(retryLink);
     }
 
-    var deleteBtn = el("button", "btn btn-ghost btn-small btn-danger-outline", "Delete");
+    var deleteBtn = el("button", "btn btn-ghost btn-compact btn-danger-outline", "Delete");
     deleteBtn.type = "button";
     deleteBtn.addEventListener("click", function () {
       if (!window.confirm("Delete " + (item.name || item.id) + " permanently? This removes its package file from the store.")) {
@@ -1126,10 +1130,28 @@
       });
     });
     actions.appendChild(deleteBtn);
-    card.appendChild(actions);
+    body.appendChild(actions);
 
-    var editForm = el("form", "upload-form");
+    rowMain.appendChild(body);
+    card.appendChild(rowMain);
+
+    if (item.status === "rejected" && item.rejectReason) {
+      var reason = el("div", "notice-box is-danger upload-reject-note");
+      reason.appendChild(el("strong", null, "Rejection reason: "));
+      reason.appendChild(document.createTextNode(item.rejectReason));
+      card.appendChild(reason);
+    }
+
+    var versionsHost = el("div", "upload-versions upload-drawer");
+    versionsHost.hidden = true;
+
+    var editForm = el("form", "upload-form upload-drawer");
     editForm.hidden = true;
+
+    function syncExpanded() {
+      card.classList.toggle("is-expanded", !editForm.hidden || !versionsHost.hidden);
+    }
+
     var editFields = el("div", "upload-fields");
 
     var nameField = el("label", "field");
@@ -1191,6 +1213,7 @@
     cancelBtn.type = "button";
     cancelBtn.addEventListener("click", function () {
       editForm.hidden = true;
+      syncExpanded();
     });
     editActions.appendChild(saveBtn);
     editActions.appendChild(cancelBtn);
@@ -1198,6 +1221,18 @@
 
     manageBtn.addEventListener("click", function () {
       editForm.hidden = !editForm.hidden;
+      if (!editForm.hidden) {
+        versionsHost.hidden = true;
+      }
+      syncExpanded();
+    });
+
+    versionsBtn.addEventListener("click", function () {
+      versionsHost.hidden = !versionsHost.hidden;
+      if (!versionsHost.hidden) {
+        editForm.hidden = true;
+      }
+      syncExpanded();
     });
 
     editForm.addEventListener("submit", function (event) {
@@ -1245,10 +1280,9 @@
       });
     });
 
+    card.appendChild(versionsHost);
     card.appendChild(editForm);
 
-    var versionsHost = el("div", "upload-versions");
-    card.appendChild(versionsHost);
     db.collection("plugins").doc(item.id).collection("versions").get().then(function (snap) {
       if (snap.empty) {
         return;
@@ -1258,6 +1292,8 @@
       }).sort(function (a, b) {
         return (b.versionCode || 0) - (a.versionCode || 0);
       });
+      versionsBtn.textContent = "Versions (" + list.length + ")";
+      versionsBtn.hidden = false;
       versionsHost.appendChild(el("p", "hint", "Version submissions"));
       list.forEach(function (v) {
         var row = el("div", "upload-version-row");

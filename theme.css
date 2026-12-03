@@ -1825,7 +1825,7 @@ ul {
 
 .uploads-list {
   display: grid;
-  gap: 16px;
+  gap: 10px;
   max-width: 1000px;
   margin-inline: auto;
 }
@@ -1833,19 +1833,64 @@ ul {
 .upload-item {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+  padding: 14px 16px;
 }
 
-.upload-item-head {
+.upload-item.is-expanded,
+.upload-item.is-expanded:hover {
+  transform: none;
+  box-shadow: var(--shadow-sm);
+}
+
+.upload-row-main {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.upload-row-main .play-list-thumb {
+  width: 64px;
+  height: 64px;
+  flex: 0 0 auto;
+  aspect-ratio: 1 / 1;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.upload-status-pill {
+  flex: 0 0 auto;
+  min-height: 22px;
+  padding: 1px 8px;
+  font-size: 0.72rem;
+  border-color: transparent;
+}
+
+.upload-row-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
+  margin-top: 4px;
 }
 
-.upload-item-title {
-  font-size: 1.2rem;
+.btn-compact {
+  min-height: 30px;
+  padding: 0 11px;
+  font-size: 0.78rem;
+  border-radius: 999px;
+}
+
+.upload-reject-note {
+  padding: 8px 12px;
+  font-size: 0.84rem;
+}
+
+.upload-drawer {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 
 .upload-item .notice-box {
@@ -2513,9 +2558,14 @@ ul {
   }
 
   .plugin-grid,
-  .app-grid {
+  .app-grid,
+  .uploads-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px;
+  }
+
+  .upload-item.is-expanded {
+    grid-column: 1 / -1;
   }
 
   .detail-hero {
