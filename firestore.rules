@@ -34,6 +34,10 @@ service cloud.firestore {
       return isAdmin() && get(adminPath(uid())).data.role == 'owner';
     }
 
+    function isProtectedOwner(userId) {
+      return exists(adminPath(userId)) && get(adminPath(userId)).data.role == 'owner';
+    }
+
     function profile() {
       return get(userPath(uid())).data;
     }
@@ -250,7 +254,8 @@ service cloud.firestore {
         && request.resource.data.banned == false
         && request.resource.data.uploadCountToday == 0
         && request.resource.data.lastUploadDay == '';
-      allow update: if isAdmin()
+      allow update: if isOwner()
+        || (isAdmin() && !isProtectedOwner(userId))
         || (signedIn()
           && userId == uid()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -263,7 +268,7 @@ service cloud.firestore {
           && request.resource.data.banned == resource.data.banned
           && request.resource.data.uploadCountToday == resource.data.uploadCountToday
           && request.resource.data.lastUploadDay == resource.data.lastUploadDay);
-      allow delete: if isAdmin();
+      allow delete: if isOwner() || (isAdmin() && !isProtectedOwner(userId));
     }
 
     match /admins/{adminId} {

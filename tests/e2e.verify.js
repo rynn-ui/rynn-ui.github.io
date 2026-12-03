@@ -681,6 +681,12 @@ class CDP {
     await waitFor(`document.querySelector("[data-admin-status]").textContent.includes("is now an admin.")`, "owner grant admin");
     backend.setUser("user1");
     await go("/admin.html", `!document.querySelector("[data-admin-workspace]").hidden && document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 7 && Array.from(document.querySelectorAll("button")).some(b => b.textContent === "Reject")`);
+    // Verify regular admin cannot see Owner profile or email in Users tab
+    await cdp.eval(`Array.from(document.querySelectorAll("[data-admin-tabs] .filter-tab")).find(b => b.textContent === "Users").click()`);
+    await waitFor(`document.querySelectorAll(".admin-item").length > 0`, "regular admin users tab");
+    assert.equal(await cdp.eval(`document.body.innerText.includes("rynn@example.com") || document.body.innerText.includes("Rynn Admin")`), false, "Owner profile and email must stay hidden from non-owner admins");
+    await cdp.eval(`Array.from(document.querySelectorAll("[data-admin-tabs] .filter-tab")).find(b => b.textContent.startsWith("Review")).click()`);
+    await waitFor(`Array.from(document.querySelectorAll("button")).some(b => b.textContent === "Reject")`, "back to review tab");
     await cdp.eval(`(() => {
       const card = Array.from(document.querySelectorAll(".admin-item")).find(c => /aether_cc|Aether CC/i.test(c.textContent));
       Array.from(card.querySelectorAll("button")).find(b => b.textContent === "Reject").click();

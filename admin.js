@@ -397,7 +397,7 @@
       db.collection("auditLogs").orderBy("at", "desc").limit(100).get().catch(function () {
         return db.collection("auditLogs").limit(100).get();
       }),
-      state.isOwner ? db.collection("admins").get() : Promise.resolve({ docs: [] })
+      db.collection("admins").get()
     ]).then(function (results) {
       state.plugins = results[0].docs.map(function (d) {
         return Object.assign({ id: d.id }, d.data());
@@ -426,21 +426,33 @@
         return (bT ? bT.getTime() : 0) - (aT ? aT.getTime() : 0);
       });
 
+      var rawAdmins = results[6].docs.map(function (d) {
+        return Object.assign({ uid: d.id }, d.data());
+      });
+      var ownerUids = {};
+      rawAdmins.forEach(function (adm) {
+        if (adm.role === "owner") {
+          ownerUids[adm.uid] = true;
+        }
+      });
+
       state.users = results[4].docs.map(function (d) {
         return Object.assign({ uid: d.id }, d.data());
+      }).filter(function (u) {
+        return state.isOwner || !ownerUids[u.uid];
       });
 
       state.auditLogs = results[5].docs.map(function (d) {
         return Object.assign({ id: d.id }, d.data());
+      }).filter(function (l) {
+        return state.isOwner || (!ownerUids[l.actorUid] && !ownerUids[l.targetId]);
       }).sort(function (a, b) {
         var aT = toDate(a.at);
         var bT = toDate(b.at);
         return (bT ? bT.getTime() : 0) - (aT ? aT.getTime() : 0);
       });
 
-      state.admins = results[6].docs.map(function (d) {
-        return Object.assign({ uid: d.id }, d.data());
-      });
+      state.admins = state.isOwner ? rawAdmins : [];
 
       var userMap = {};
       state.users.forEach(function (u) {
