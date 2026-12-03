@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>App release - Keyflaw</title>
+<meta name="description" content="View a Keyflaw Android app release, read version notes, and download the latest APK directly.">
+<meta name="theme-color" content="#f4f6fb" id="themeColor">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta property="og:type" content="article">
+<meta property="og:title" content="App release - Keyflaw">
+<meta property="og:description" content="View a Keyflaw Android app release, read version notes, and download the latest APK directly.">
+<meta property="og:image" content="https://rynn-ui.github.io/og-image.png">
+<meta property="og:url" content="https://rynn-ui.github.io/app.html">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="App release - Keyflaw">
+<meta name="twitter:description" content="View a Keyflaw Android app release, read version notes, and download the latest APK directly.">
+<meta name="twitter:image" content="https://rynn-ui.github.io/og-image.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231e3a8a'/%3E%3Cpath d='M23 16v32M44 16 27 32l17 16' fill='none' stroke='white' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<script>
+(function () {
+  try {
+    if (localStorage.getItem("keyflaw-theme") === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+    }
+  } catch (error) {}
+})();
+</script>
+<link rel="stylesheet" href="theme.css">
+</head>
+<body data-page="app" data-view="app">
+<a class="skip-link" href="#main">Skip to content</a>
+<header data-site-nav></header>
+
+<main id="main">
+  <section class="page">
+    <div class="wrap">
+      <nav class="breadcrumb" aria-label="Breadcrumb">
+        <a href="index.html">App Store</a>
+        <span aria-hidden="true">/</span>
+        <span>Release</span>
+      </nav>
+      <div data-detail-root>
+        <div class="card empty-state">
+          <span class="empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
+          </span>
+          <h3>Loading app release</h3>
+          <p>Fetching the app listing and published versions.</p>
+          <span class="chip">Syncing</span>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <span>Keyflaw <span data-year></span></span>
+    <div class="footer-links">
+      <a href="index.html">App Store</a>
+      <a href="plugins.html">Plugins</a>
+      <a href="upload.html">Uploads</a>
+      <a href="my-uploads.html">My Uploads</a>
+    </div>
+  </div>
+</footer>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
+<script src="firebase-config.js" defer></script>
+<script src="ui.js" defer></script>
+<script src="auth.js" defer></script>
+<script src="store.js" defer></script>
+</body>
+</html>

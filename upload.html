@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upload a plugin - Keyflaw</title>
+<meta name="description" content="Share a Keyflaw effect package with the community. Sign in with Google, upload a .kfpack or .kfplug, and send it for review.">
+<meta name="theme-color" content="#f4f6fb" id="themeColor">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Upload a plugin - Keyflaw">
+<meta property="og:description" content="Share a Keyflaw effect package with the community.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231e3a8a'/%3E%3Cpath d='M23 16v32M44 16 27 32l17 16' fill='none' stroke='white' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<script>
+(function () {
+  try {
+    if (localStorage.getItem("keyflaw-theme") === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+    }
+  } catch (error) {}
+})();
+</script>
+<link rel="stylesheet" href="theme.css">
+</head>
+<body data-page="upload">
+<a class="skip-link" href="#main">Skip to content</a>
+<header data-site-nav></header>
+
+<main id="main">
+  <section class="page">
+    <div class="wrap">
+      <div class="page-head">
+        <span class="chip">Creator tools</span>
+        <h1>Upload a plugin</h1>
+        <p>Share a Keyflaw effect package with the community. Every submission is reviewed before it reaches the catalog.</p>
+      </div>
+
+      <div class="grid-2">
+        <section class="card panel">
+          <div data-auth-signed-out>
+            <h2>Sign in to continue</h2>
+            <p>Google sign-in keeps every upload tied to your account, so you can track review status, publish new versions, and manage your listings.</p>
+            <button class="btn btn-primary btn-block" type="button" data-auth-signin>Sign in with Google</button>
+          </div>
+          <div data-auth-signed-in hidden>
+            <div class="plugin-chips">
+              <span class="chip">Signed in</span>
+              <span class="chip" data-quota-chip hidden></span>
+            </div>
+            <h2>Welcome, <span data-auth-name></span></h2>
+            <p>Your Google account is connected. Choose a package below to inspect its metadata and send it for review.</p>
+            <a class="btn btn-ghost btn-block" href="my-uploads.html">Go to my uploads</a>
+            <button class="btn btn-ghost btn-block" type="button" data-auth-signout>Sign out</button>
+          </div>
+          <p class="hint" data-auth-message role="status"></p>
+          <p class="hint">Anonymous uploads are retired.</p>
+        </section>
+
+        <aside class="card panel">
+          <h2>What you can submit</h2>
+          <ul class="feature-list">
+            <li>
+              <span class="feature-dot" aria-hidden="true"></span>
+              <span><strong>.kfpack</strong> - a suite with suite.json and one or more effects.</span>
+            </li>
+            <li>
+              <span class="feature-dot" aria-hidden="true"></span>
+              <span><strong>.kfplug</strong> - a package with manifest.json, effect metadata, and shader passes.</span>
+            </li>
+            <li>
+              <span class="feature-dot" aria-hidden="true"></span>
+              <span>Editable name, description, tags, and screenshot URL for the listing.</span>
+            </li>
+          </ul>
+        </aside>
+      </div>
+
+      <section class="section upload-workspace">
+        <div class="notice-box" data-upload-gate hidden role="status"></div>
+        <div class="notice-box" data-update-banner hidden role="status"></div>
+
+        <form class="card panel upload-form" data-upload-form hidden novalidate>
+          <h2>Select a package</h2>
+          <p>Metadata, effect list, and parameter previews are extracted right in your browser before anything is uploaded.</p>
+
+          <label class="dropzone" data-upload-dropzone>
+            <input class="dropzone-input" type="file" accept=".kfpack,.kfplug" data-upload-file>
+            <span class="empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+            </span>
+            <strong>Tap to choose a .kfpack or .kfplug file</strong>
+            <span class="hint">Maximum 5 MB. Drag and drop also works on desktop.</span>
+          </label>
+
+          <div class="upload-progress" data-upload-progress hidden aria-hidden="true">
+            <div class="upload-progress-bar" data-upload-progress-bar></div>
+          </div>
+          <p class="hint" data-upload-status role="status" aria-live="polite"></p>
+
+          <div class="package-preview" data-package-preview hidden>
+            <div class="plugin-chips">
+              <span class="chip" data-preview-type></span>
+              <span class="chip" data-preview-id></span>
+              <span class="chip" data-preview-size></span>
+            </div>
+
+            <div class="upload-fields" data-metadata-fields>
+              <label class="field">
+                <span>Package name</span>
+                <input class="input" type="text" maxlength="100" required data-upload-name>
+              </label>
+              <label class="field">
+                <span>Author</span>
+                <input class="input" type="text" maxlength="80" required data-upload-author>
+              </label>
+              <label class="field upload-field-wide">
+                <span>Description</span>
+                <textarea class="textarea" rows="3" maxlength="2000" placeholder="Describe what this package does." data-upload-description></textarea>
+              </label>
+              <label class="field">
+                <span>Tags (comma-separated)</span>
+                <input class="input" type="text" maxlength="200" placeholder="glow, warp, color" data-upload-tags>
+              </label>
+              <label class="field">
+                <span>Screenshot URL (optional)</span>
+                <input class="input" type="url" maxlength="500" placeholder="https://example.com/preview.png" data-upload-screenshot>
+              </label>
+            </div>
+
+            <div class="upload-fields">
+              <label class="field">
+                <span>Version</span>
+                <input class="input" type="text" maxlength="40" required data-upload-version>
+              </label>
+              <label class="field upload-field-wide" data-changelog-wrap hidden>
+                <span>Version changelog</span>
+                <textarea class="textarea" rows="3" maxlength="2000" placeholder="What changed in this release?" data-upload-changelog></textarea>
+              </label>
+            </div>
+
+            <div class="preview-block">
+              <h3>Detected effects</h3>
+              <div class="effect-chips" data-preview-effects></div>
+            </div>
+
+            <div class="preview-block">
+              <h3>Parameters preview</h3>
+              <pre class="params-preview card" data-preview-params></pre>
+            </div>
+
+            <button class="btn btn-primary" type="submit" data-upload-submit disabled>Submit for review</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <span class="chip">Rules</span>
+          <h2>Submission limits</h2>
+          <p>Small limits keep review fast and the store healthy.</p>
+        </div>
+        <div class="grid-3">
+          <div class="card panel">
+            <span class="empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            </span>
+            <h3>One pending</h3>
+            <p>You can have one submission in review at a time. It leaves the queue as soon as it is approved or rejected.</p>
+          </div>
+          <div class="card panel">
+            <span class="empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4"/><path d="M16 3v4"/><path d="M3 11h18"/></svg>
+            </span>
+            <h3>Three per day</h3>
+            <p>A daily cooldown keeps the review queue manageable and gives you time to refine each package.</p>
+          </div>
+          <div class="card panel">
+            <span class="empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+            </span>
+            <h3>Five MB max</h3>
+            <p>Packages are checked in the browser before upload. Keep shaders and assets lean for fast mobile downloads.</p>
+          </div>
+        </div>
+      </section>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <span>Keyflaw <span data-year></span></span>
+    <div class="footer-links">
+      <a href="index.html">App Store</a>
+      <a href="plugins.html">Plugins</a>
+      <a href="upload.html">Uploads</a>
+      <a href="my-uploads.html">My Uploads</a>
+    </div>
+  </div>
+</footer>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
+<script src="firebase-config.js" defer></script>
+<script src="ui.js" defer></script>
+<script src="auth.js" defer></script>
+<script src="upload.js" defer></script>
+</body>
+</html>

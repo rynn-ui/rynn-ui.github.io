@@ -1,0 +1,5 @@
+{
+  "name": "keyflaw-upload-worker",
+  "private": true,
+  "type": "module"
+}

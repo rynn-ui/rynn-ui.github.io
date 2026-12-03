@@ -1,0 +1,31 @@
+{
+  "evodev-experience-layer": {
+    "enabled": true,
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python -m evodev.connectors.gemini_hook pre-invocation",
+        "timeout": 15
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -m evodev.connectors.gemini_hook post-tool-use",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python -m evodev.connectors.gemini_hook stop",
+        "timeout": 15
+      }
+    ]
+  }
+}

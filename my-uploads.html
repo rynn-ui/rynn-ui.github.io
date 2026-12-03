@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My uploads - Keyflaw</title>
+<meta name="description" content="Track your Keyflaw plugin submissions, review status, rejection reasons, and version updates.">
+<meta name="theme-color" content="#f4f6fb" id="themeColor">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="My uploads - Keyflaw">
+<meta property="og:description" content="Track your Keyflaw plugin submissions and review status.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231e3a8a'/%3E%3Cpath d='M23 16v32M44 16 27 32l17 16' fill='none' stroke='white' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<script>
+(function () {
+  try {
+    if (localStorage.getItem("keyflaw-theme") === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+    }
+  } catch (error) {}
+})();
+</script>
+<link rel="stylesheet" href="theme.css">
+</head>
+<body data-page="uploads">
+<a class="skip-link" href="#main">Skip to content</a>
+<header data-site-nav></header>
+
+<main id="main">
+  <section class="page">
+    <div class="wrap">
+      <div class="page-head">
+        <span class="chip">Your account</span>
+        <h1>My uploads</h1>
+        <p>Track every package you submit, see review notes, and publish new versions without losing your listing history.</p>
+      </div>
+
+      <div class="uploads-bar" data-auth-signed-in hidden>
+        <span class="chip" data-quota-chip hidden></span>
+        <a class="btn btn-primary btn-small" href="upload.html">Upload a package</a>
+      </div>
+
+      <div class="card empty-state" data-uploads-empty>
+        <span class="empty-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M12 12v6"/><path d="m9 15 3 3 3-3"/></svg>
+        </span>
+        <div data-auth-signed-out>
+          <h3>Sign in to see your uploads</h3>
+          <p>Google sign-in links every submission to your account, so review status and version history follow you across devices.</p>
+          <button class="btn btn-primary" type="button" data-auth-signin>Sign in with Google</button>
+        </div>
+        <div data-auth-signed-in hidden>
+          <h3>No uploads yet</h3>
+          <p>You are signed in as <strong data-auth-name></strong>. Your packages and review status will appear here after your first submission.</p>
+          <a class="btn btn-primary" href="upload.html">Go to upload</a>
+        </div>
+        <p class="hint" data-auth-message role="status"></p>
+      </div>
+
+      <div class="uploads-list" data-uploads-list hidden></div>
+
+      <section class="section">
+        <div class="section-head">
+          <span class="chip">Status</span>
+          <h2>How review works</h2>
+          <p>Every submission moves through the same three states.</p>
+        </div>
+        <div class="grid-3">
+          <div class="card panel">
+            <span class="chip">Pending</span>
+            <h3>In the queue</h3>
+            <p>Your package is waiting for an admin review. Metadata and effect previews are checked before anything goes public.</p>
+          </div>
+          <div class="card panel">
+            <span class="chip">Approved</span>
+            <h3>Live in the store</h3>
+            <p>Your package is listed in the catalog. New versions re-enter review while the current version stays live.</p>
+          </div>
+          <div class="card panel">
+            <span class="chip">Rejected</span>
+            <h3>With a reason</h3>
+            <p>If something needs fixing, the admin leaves a reason. You can correct the package and submit it again.</p>
+          </div>
+        </div>
+      </section>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <span>Keyflaw <span data-year></span></span>
+    <div class="footer-links">
+      <a href="index.html">App Store</a>
+      <a href="plugins.html">Plugins</a>
+      <a href="upload.html">Uploads</a>
+      <a href="my-uploads.html">My Uploads</a>
+    </div>
+  </div>
+</footer>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
+<script src="firebase-config.js" defer></script>
+<script src="ui.js" defer></script>
+<script src="auth.js" defer></script>
+<script src="upload.js" defer></script>
+</body>
+</html>

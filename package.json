@@ -1,0 +1,16 @@
+{
+  "name": "keyflaw-store",
+  "private": true,
+  "scripts": {
+    "emulators": "firebase emulators:start --only firestore",
+    "test:rules": "firebase emulators:exec --only firestore --project keyflaw \"node --test tests/firestore.rules.test.js\"",
+    "test:worker": "node --test tests/worker.test.js",
+    "test:e2e": "node tests/e2e.verify.js",
+    "migrate": "node scripts/migrate.js"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "3.0.4",
+    "firebase": "10.14.1",
+    "firebase-tools": "15.38.0"
+  }
+}

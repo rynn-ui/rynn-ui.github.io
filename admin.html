@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Admin console - Keyflaw</title>
+<meta name="description" content="Keyflaw administration console.">
+<meta name="theme-color" content="#f4f6fb" id="themeColor">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231e3a8a'/%3E%3Cpath d='M23 16v32M44 16 27 32l17 16' fill='none' stroke='white' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<script>
+(function () {
+  try {
+    if (localStorage.getItem("keyflaw-theme") === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+    }
+  } catch (error) {}
+})();
+</script>
+<link rel="stylesheet" href="theme.css">
+</head>
+<body data-page="admin">
+<a class="skip-link" href="#main">Skip to content</a>
+<header data-site-nav></header>
+
+<main id="main">
+  <section class="page">
+    <div class="wrap">
+      <div class="page-head">
+        <span class="admin-badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.4 8.4 8 9 4.6-0.6 8-4 8-9V6Z"/><path d="m9 12 2 2 4-4"/></svg>
+          Admin only
+        </span>
+        <h1>Admin console</h1>
+        <p>One place to review submissions, moderate reviews, manage users, feature listings, and publish app releases. Every action is recorded in the audit log.</p>
+      </div>
+
+      <div class="card panel">
+        <span class="chip">Access</span>
+        <div data-auth-signed-out>
+          <h2>Sign in to check access</h2>
+          <p>This page is not linked from the store. Access requires Google sign-in plus an admin role document, checked by Firestore rules and the upload Worker.</p>
+          <button class="btn btn-primary" type="button" data-auth-signin>Sign in with Google</button>
+        </div>
+        <div data-auth-signed-in hidden>
+          <h2>Signed in as <span data-auth-name></span></h2>
+          <p data-auth-nonadmin hidden>This account does not have an admin role. The workspace stays locked until an admin document exists for this account.</p>
+          <p data-auth-admin hidden>Admin access confirmed. Use the moderation workspace below.</p>
+          <button class="btn btn-ghost" type="button" data-auth-signout>Sign out</button>
+        </div>
+        <p class="hint" data-auth-message role="status"></p>
+      </div>
+
+      <section class="section" data-admin-workspace hidden>
+        <div class="admin-toolbar">
+          <div class="filter-tabs admin-tabs" role="tablist" aria-label="Admin sections" data-admin-tabs></div>
+          <button class="btn btn-ghost btn-small" type="button" data-admin-refresh>Refresh</button>
+        </div>
+        <div class="notice-box" data-admin-status hidden role="status" aria-live="polite"></div>
+        <div class="admin-body" data-admin-body></div>
+      </section>
+
+      <section class="section" data-auth-nonadmin hidden>
+        <div class="section-head">
+          <span class="chip">Workspace</span>
+          <h2>Moderation</h2>
+          <p>The daily tools for running the store from a phone or desktop.</p>
+        </div>
+        <div class="admin-grid">
+          <article class="card admin-card">
+            <span class="empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg>
+            </span>
+            <h3>Review queue</h3>
+            <p>Inspect pending packages, effect previews, and metadata. Approve, reject with a reason, edit, or delete.</p>
+            <span class="chip">Waiting for data</span>
+          </article>
+
+          <article class="card admin-card">
+            <span class="empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16"/><path d="M4 5h12l-2 4 2 4H4"/></svg>
+            </span>
+            <h3>Reports</h3>
+            <p>Read user reports, dismiss noise, and reject listings that break the rules.</p>
+            <span class="chip">Waiting for data</span>
+          </article>
+
+          <article class="card admin-card">
+            <span class="empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.6 5.3 5.9 0.9-4.3 4.2 1 5.9-5.2-2.7-5.2 2.7 1-5.9-4.3-4.2 5.9-0.9Z"/></svg>
+            </span>
+            <h3>Reviews</h3>
+            <p>Moderate ratings and comments, remove abuse, and keep the catalog honest.</p>
+            <span class="chip">Waiting for data</span>
+          </article>
+
+          <article class="card admin-card">
+            <span class="empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="m8 7-4 5 4 5"/><path d="m16 7 4 5-4 5"/></svg>
+            </span>
+            <h3>Featured</h3>
+            <p>Pin plugins and apps to the hero and choose their order.</p>
+            <span class="chip">Waiting for data</span>
+          </article>
+
+          <article class="card admin-card">
+            <span class="empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 5.5a3 3 0 0 1 0 5.8"/><path d="M17.5 14.4A5.5 5.5 0 0 1 21 20"/></svg>
+            </span>
+            <h3>Users</h3>
+            <p>Search users, view upload activity, and ban or unban accounts.</p>
+            <span class="chip">Waiting for data</span>
+          </article>
+
+          <article class="card admin-card">
+            <span class="empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5"/><path d="M4 19h16"/><path d="m7 15 4-5 3 3 5-7"/></svg>
+            </span>
+            <h3>Activity</h3>
+            <p>Track logins, uploads, downloads, and the full moderation audit trail.</p>
+            <span class="chip">Waiting for data</span>
+          </article>
+
+          <article class="card admin-card">
+            <span class="empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
+            </span>
+            <h3>Apps</h3>
+            <p>Create app listings and publish APK versions with changelogs.</p>
+            <span class="chip">Waiting for data</span>
+          </article>
+        </div>
+      </section>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <span>Keyflaw <span data-year></span></span>
+    <div class="footer-links">
+      <a href="index.html">App Store</a>
+      <a href="plugins.html">Plugins</a>
+      <a href="upload.html">Uploads</a>
+      <a href="my-uploads.html">My Uploads</a>
+    </div>
+  </div>
+</footer>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
+<script src="firebase-config.js" defer></script>
+<script src="ui.js" defer></script>
+<script src="auth.js" defer></script>
+<script src="admin.js" defer></script>
+</body>
+</html>

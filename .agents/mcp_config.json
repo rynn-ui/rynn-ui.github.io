@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "evodev": {
+      "command": "python",
+      "args": [
+        "-m",
+        "evodev.connectors.opencode_mcp"
+      ]
+    }
+  }
+}

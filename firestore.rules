@@ -1,0 +1,291 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function uid() {
+      return request.auth.uid;
+    }
+
+    function userPath(id) {
+      return /databases/$(database)/documents/users/$(id);
+    }
+
+    function adminPath(id) {
+      return /databases/$(database)/documents/admins/$(id);
+    }
+
+    function pendingPath(id) {
+      return /databases/$(database)/documents/pendingUploads/$(id);
+    }
+
+    function pluginPath(id) {
+      return /databases/$(database)/documents/plugins/$(id);
+    }
+
+    function isAdmin() {
+      return signedIn() && exists(adminPath(uid()));
+    }
+
+    function profile() {
+      return get(userPath(uid())).data;
+    }
+
+    function notBanned() {
+      return signedIn() && exists(userPath(uid())) && profile().banned != true;
+    }
+
+    function uploadQuota() {
+      return notBanned() && profile().uploadCountToday is number && profile().uploadCountToday < 3;
+    }
+
+    function noPendingUpload() {
+      return !exists(pendingPath(uid()));
+    }
+
+    function canCreateUpload() {
+      return uploadQuota() && noPendingUpload();
+    }
+
+    function validString(value, maxLength) {
+      return value is string && value.size() > 0 && value.size() <= maxLength;
+    }
+
+    function validTags(tags) {
+      return tags is list && tags.size() <= 10 && tags.join('').size() <= 200;
+    }
+
+    function validPluginId(id) {
+      return id.matches('^[a-z0-9][a-z0-9_-]{2,63}$');
+    }
+
+    function validPluginData() {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+          'type', 'name', 'author', 'description', 'tags', 'screenshotURL',
+          'version', 'versionCode', 'effects', 'paramsPreview', 'status',
+          'rejectReason', 'uploaderUid', 'uploaderName', 'fileRepoPath',
+          'fileSize', 'downloadCount', 'featured', 'ratingAvg', 'ratingCount',
+          'submittedAt', 'reviewedAt'
+        ])
+        && data.type in ['kfpack', 'kfplug']
+        && validString(data.name, 100)
+        && validString(data.author, 80)
+        && data.description is string && data.description.size() <= 2000
+        && validTags(data.tags)
+        && data.screenshotURL is string && data.screenshotURL.size() <= 500
+        && validString(data.version, 40)
+        && data.versionCode is number && data.versionCode >= 0
+        && data.effects is list && data.effects.size() <= 100
+        && data.paramsPreview is string && data.paramsPreview.size() <= 1000
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.rejectReason is string && data.rejectReason.size() <= 1000
+        && data.uploaderUid == uid()
+        && validString(data.uploaderName, 80)
+        && data.fileRepoPath is string && data.fileRepoPath.size() <= 300
+        && data.fileSize is number && data.fileSize >= 0 && data.fileSize <= 5242880
+        && data.downloadCount is number && data.downloadCount >= 0
+        && data.featured is bool
+        && data.ratingAvg is number && data.ratingAvg >= 0 && data.ratingAvg <= 5
+        && data.ratingCount is number && data.ratingCount >= 0
+        && data.submittedAt == request.time
+        && data.reviewedAt == null;
+    }
+
+    function validVersionData() {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+          'version', 'versionCode', 'changelog', 'fileRepoPath',
+          'submittedAt', 'status'
+        ])
+        && validString(data.version, 40)
+        && data.versionCode is number && data.versionCode >= 0
+        && data.changelog is string && data.changelog.size() <= 2000
+        && data.fileRepoPath is string && data.fileRepoPath.size() <= 300
+        && data.submittedAt == request.time
+        && data.status in ['pending', 'approved', 'rejected'];
+    }
+
+    function validRating() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['stars', 'comment', 'displayName', 'updatedAt'])
+        && data.stars is int && data.stars >= 1 && data.stars <= 5
+        && data.comment is string && data.comment.size() <= 1000
+        && validString(data.displayName, 80)
+        && data.updatedAt == request.time;
+    }
+
+    function validReport() {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+          'pluginId', 'reporterUid', 'reason', 'details', 'status', 'at'
+        ])
+        && data.pluginId is string && data.pluginId.size() <= 80
+        && data.reporterUid == uid()
+        && data.reason in ['broken', 'inappropriate', 'copyright', 'other']
+        && data.details is string && data.details.size() <= 1000
+        && data.status == 'open'
+        && data.at == request.time;
+    }
+
+    function isDownloadIncrement() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['downloadCount'])
+        && request.resource.data.downloadCount == resource.data.downloadCount + 1;
+    }
+
+    function validAuditLog(action) {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+          'actorUid', 'actorName', 'action', 'targetType', 'targetId', 'details', 'at'
+        ])
+        && data.actorUid == uid()
+        && validString(data.actorName, 80)
+        && data.action == action
+        && data.targetType is string && data.targetType.size() <= 40
+        && data.targetId is string && data.targetId.size() <= 120
+        && data.details is string && data.details.size() <= 1000
+        && data.at == request.time;
+    }
+
+    match /catalog/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /apps/{appId} {
+      allow read: if true;
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || isDownloadIncrement();
+
+      match /versions/{versionId} {
+        allow read: if true;
+        allow write: if isAdmin();
+      }
+    }
+
+    match /plugins/{pluginId} {
+      allow read: if resource.data.status == 'approved'
+        || isAdmin()
+        || (signedIn() && resource.data.uploaderUid == uid());
+      allow create: if canCreateUpload()
+        && validPluginId(pluginId)
+        && validPluginData()
+        && request.resource.data.uploaderUid == uid()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.downloadCount == 0
+        && request.resource.data.featured == false
+        && request.resource.data.ratingAvg == 0
+        && request.resource.data.ratingCount == 0
+        && existsAfter(pendingPath(uid()))
+        && getAfter(pendingPath(uid())).data.pluginId == pluginId;
+      allow update: if isAdmin()
+        || (resource.data.status == 'approved' && isDownloadIncrement());
+      allow delete: if isAdmin();
+
+      match /versions/{versionId} {
+        allow read: if get(pluginPath(pluginId)).data.status == 'approved'
+          || isAdmin()
+          || (signedIn() && get(pluginPath(pluginId)).data.uploaderUid == uid());
+        allow create: if canCreateUpload()
+          && validVersionData()
+          && request.resource.data.status == 'pending'
+          && getAfter(pluginPath(pluginId)).data.uploaderUid == uid()
+          && existsAfter(pendingPath(uid()));
+        allow update: if isAdmin();
+        allow delete: if isAdmin();
+      }
+
+      match /ratings/{userId} {
+        allow read: if get(pluginPath(pluginId)).data.status == 'approved' || isAdmin();
+        allow create: if signedIn()
+          && userId == uid()
+          && notBanned()
+          && get(pluginPath(pluginId)).data.status == 'approved'
+          && validRating();
+        allow update: if isAdmin()
+          || (signedIn()
+            && userId == uid()
+            && notBanned()
+            && get(pluginPath(pluginId)).data.status == 'approved'
+            && validRating());
+        allow delete: if isAdmin() || (signedIn() && userId == uid());
+      }
+    }
+
+    match /pendingUploads/{userId} {
+      allow read: if isAdmin() || (signedIn() && userId == uid());
+      allow create: if signedIn()
+        && userId == uid()
+        && canCreateUpload()
+        && request.resource.data.keys().hasOnly(['pluginId', 'type', 'at'])
+        && request.resource.data.pluginId is string
+        && request.resource.data.pluginId.size() > 0
+        && request.resource.data.pluginId.size() <= 64
+        && request.resource.data.type in ['kfpack', 'kfplug']
+        && request.resource.data.at == request.time;
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    match /users/{userId} {
+      allow read: if isAdmin() || (signedIn() && userId == uid());
+      allow create: if signedIn()
+        && userId == uid()
+        && request.resource.data.keys().hasOnly([
+          'displayName', 'photoURL', 'email', 'createdAt', 'lastSeen',
+          'banned', 'uploadCountToday', 'lastUploadDay'
+        ])
+        && validString(request.resource.data.displayName, 80)
+        && request.resource.data.photoURL is string && request.resource.data.photoURL.size() <= 500
+        && request.resource.data.email is string && request.resource.data.email.size() <= 200
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.lastSeen == request.time
+        && request.resource.data.banned == false
+        && request.resource.data.uploadCountToday == 0
+        && request.resource.data.lastUploadDay == '';
+      allow update: if isAdmin()
+        || (signedIn()
+          && userId == uid()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'displayName', 'photoURL', 'email', 'lastSeen'
+          ])
+          && validString(request.resource.data.displayName, 80)
+          && request.resource.data.photoURL is string && request.resource.data.photoURL.size() <= 500
+          && request.resource.data.email is string && request.resource.data.email.size() <= 200
+          && request.resource.data.lastSeen == request.time
+          && request.resource.data.banned == resource.data.banned
+          && request.resource.data.uploadCountToday == resource.data.uploadCountToday
+          && request.resource.data.lastUploadDay == resource.data.lastUploadDay);
+      allow delete: if isAdmin();
+    }
+
+    match /admins/{adminId} {
+      allow read: if isAdmin() || (signedIn() && adminId == uid());
+      allow write: if false;
+    }
+
+    match /auditLogs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        || (signedIn()
+          && validAuditLog('login')
+          && request.resource.data.targetType == 'session'
+          && request.resource.data.targetId == uid());
+      allow update, delete: if false;
+    }
+
+    match /reports/{reportId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.reporterUid == uid());
+      allow create: if notBanned()
+        && validReport()
+        && get(pluginPath(request.resource.data.pluginId)).data.status == 'approved';
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'closedAt', 'closedBy'])
+        && request.resource.data.status in ['open', 'closed'];
+      allow delete: if isAdmin();
+    }
+  }
+}
