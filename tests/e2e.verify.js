@@ -603,15 +603,16 @@ class CDP {
     assert.equal(await cdp.eval(`(() => { const c = document.querySelector(".app-card"); const th = c.querySelector(".play-list-thumb"); return getComputedStyle(c).flexDirection === "row" && Math.round(th.getBoundingClientRect().width) === 64; })()`), true, "App cards must use compact 64px horizontal Play row layout");
     assert.equal(await cdp.eval(`document.querySelector(".auth-signin").hidden && getComputedStyle(document.querySelector(".auth-signin")).display === "none"`), true, "Sign in button must be hidden when signed in");
     assert.notEqual(await cdp.eval(`getComputedStyle(document.querySelector('a.nav-link[href="admin.html"]')).display`), "none");
-    await cdp.eval(`document.querySelector("[data-theme-toggle]").click()`);
     assert.equal(await cdp.eval(`document.documentElement.getAttribute("data-theme")`), "dark");
+    await cdp.eval(`document.querySelector("[data-theme-toggle]").click()`);
+    assert.equal(await cdp.eval(`document.documentElement.getAttribute("data-theme")`), "light");
     await cdp.eval(`document.querySelector('a.nav-link[href="admin.html"]').click()`);
     await waitFor(`location.pathname.endsWith("/admin.html") && Boolean(document.body) && document.body.getAttribute("data-page") === "admin"`, "admin nav redirect");
 
-    // 4. Plugins page (plugins.html) shows approved plugin & featured hero + no tag-filter buttons + dark persisted
+    // 4. Plugins page (plugins.html) shows approved plugin & featured hero + no tag-filter buttons + light persisted
     await go("/plugins.html", `document.querySelectorAll(".plugin-card").length === 1`);
     assert.equal(await cdp.eval(`document.querySelectorAll(".tag-filter, [data-tag-row]").length`), 0, "Tag filter buttons must not render on plugins page");
-    assert.equal(await cdp.eval(`document.documentElement.getAttribute("data-theme")`), "dark");
+    assert.equal(await cdp.eval(`document.documentElement.getAttribute("data-theme")`), "light");
     assert.ok(await cdp.eval(`document.querySelector("[data-featured-track]").innerText.includes("Eclipse Master Pack")`));
 
     // 5. Plugin detail: non-admin user does NOT see Admin Console tab or Parameters, sees logo, submits review + report

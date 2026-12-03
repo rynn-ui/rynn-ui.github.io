@@ -50,7 +50,7 @@
         '<nav class="site-nav" id="siteNav" aria-label="Primary">' + navLinks() + "</nav>" +
         '<div class="nav-actions">' +
           '<div class="auth-slot" data-auth-slot></div>' +
-          '<button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch to dark theme" aria-pressed="false">' + ICONS.moon + "</button>" +
+          '<button class="theme-toggle" type="button" data-theme-toggle aria-label="Switch to light theme" aria-pressed="true">' + ICONS.sun + "</button>" +
           '<button class="nav-toggle" type="button" data-nav-toggle aria-controls="siteNav" aria-expanded="false" aria-label="Open menu">' +
             '<span class="icon-menu">' + ICONS.menu + "</span>" +
             '<span class="icon-close">' + ICONS.close + "</span>" +
@@ -116,7 +116,7 @@
       stored = null;
     }
 
-    applyTheme(stored === "dark" ? "dark" : "light", false);
+    applyTheme(stored === "light" ? "light" : "dark", false);
     setThemeColor(document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light");
 
     document.querySelectorAll("[data-year]").forEach(function (node) {

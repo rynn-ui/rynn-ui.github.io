@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Plugin - Keyflaw</title>
 <meta name="description" content="View a Keyflaw effect package, read its version history and reviews, and download the latest approved build.">
-<meta name="theme-color" content="#f4f6fb" id="themeColor">
+<meta name="theme-color" content="#07142f" id="themeColor">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <meta property="og:type" content="article">
@@ -21,11 +21,10 @@
 <script>
 (function () {
   try {
-    if (localStorage.getItem("keyflaw-theme") === "dark") {
-      document.documentElement.setAttribute("data-theme", "dark");
-      var tc = document.getElementById("themeColor");
-      if (tc) tc.setAttribute("content", "#07142f");
-    }
+    var theme = localStorage.getItem("keyflaw-theme") === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", theme);
+    var tc = document.getElementById("themeColor");
+    if (tc) tc.setAttribute("content", theme === "dark" ? "#07142f" : "#f4f6fb");
   } catch (error) {}
 })();
 </script>

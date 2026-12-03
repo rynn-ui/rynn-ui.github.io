@@ -6,18 +6,17 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Admin console - Keyflaw</title>
 <meta name="description" content="Keyflaw administration console.">
-<meta name="theme-color" content="#f4f6fb" id="themeColor">
+<meta name="theme-color" content="#07142f" id="themeColor">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <script>
 (function () {
   try {
-    if (localStorage.getItem("keyflaw-theme") === "dark") {
-      document.documentElement.setAttribute("data-theme", "dark");
-      var tc = document.getElementById("themeColor");
-      if (tc) tc.setAttribute("content", "#07142f");
-    }
+    var theme = localStorage.getItem("keyflaw-theme") === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", theme);
+    var tc = document.getElementById("themeColor");
+    if (tc) tc.setAttribute("content", theme === "dark" ? "#07142f" : "#f4f6fb");
   } catch (error) {}
 })();
 </script>
