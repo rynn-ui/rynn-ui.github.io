@@ -1951,7 +1951,7 @@
     urlField.appendChild(urlInput);
     fields.appendChild(urlField);
 
-    var apkField = el("label", "field upload-field-wide");
+    var apkField = el("div", "field upload-field-wide");
     apkField.appendChild(el("span", null, "Or upload .apk file (extracts app icon & uploads to GitHub Releases)"));
     var apkInput = el("input", "input");
     apkInput.type = "file";
@@ -1987,7 +1987,7 @@
     pinLabel.appendChild(el("span", null, "Pin to featured hero"));
     form.appendChild(pinLabel);
 
-    var logoHeading = el("label", "field");
+    var logoHeading = el("div", "field");
     logoHeading.appendChild(el("span", null, "App logo & crop editor (.png / .jpg or auto-extracted from .apk)"));
     var cropper = createLogoCropper({
       initialUrl: targetApp ? (targetApp.iconURL || "") : ""

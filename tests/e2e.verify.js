@@ -527,6 +527,7 @@ class CDP {
     // Publish App single-card flow: extract icon from APK -> auto-load cropper -> Publish with loading modal
     await cdp.eval(`Array.from(document.querySelectorAll("[data-admin-tabs] .filter-tab")).find(b => b.textContent === "Publish App").click()`);
     await waitFor(`document.body.innerText.includes("Publish App") && !!document.querySelector(".logo-cropper")`, "publish app tab");
+    assert.equal(await cdp.eval(`Boolean(document.querySelector(".logo-cropper").closest("label") || document.querySelector('input[accept=".apk"]').closest("label"))`), false, "Cropper and APK input must not be wrapped in <label>");
     await cdp.eval(`(async () => {
       const form = document.querySelector("[data-admin-body] form");
       const inputs = form.querySelectorAll("input");

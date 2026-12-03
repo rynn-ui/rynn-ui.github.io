@@ -1132,7 +1132,7 @@
     descField.appendChild(descInput);
     editFields.appendChild(descField);
 
-    var logoField = el("label", "field upload-field-wide");
+    var logoField = el("div", "field upload-field-wide");
     logoField.appendChild(el("span", null, "Plugin logo (.png or .jpg, optional)"));
     var logoPicker = el("div", "plugin-logo-picker");
     var editLogoInput = el("input", "input");
