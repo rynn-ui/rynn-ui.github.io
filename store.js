@@ -265,7 +265,6 @@
     if (cached) {
       applyCatalog(cached.data);
       if (view === "catalog") {
-        renderTags();
         renderCatalog();
         renderFeatured("plugin");
       } else if (view === "apps") {
@@ -289,7 +288,6 @@
       applyCatalog(data);
       writeCache(data);
       if (view === "catalog") {
-        renderTags();
         renderCatalog();
         renderFeatured("plugin");
       } else if (view === "apps") {
@@ -473,54 +471,8 @@
     });
   }
 
-  function allTags() {
-    var counts = {};
-    state.plugins.forEach(function (plugin) {
-      plugin.tags.forEach(function (tag) {
-        counts[tag] = (counts[tag] || 0) + 1;
-      });
-    });
-    return Object.keys(counts).sort(function (a, b) {
-      return counts[b] - counts[a] || a.localeCompare(b);
-    }).slice(0, 14);
-  }
-
-  function renderTags() {
-    var host = document.querySelector("[data-tag-row]");
-    if (!host) {
-      return;
-    }
-
-    clear(host);
-    var tags = allTags();
-    if (state.filters.tag && tags.indexOf(state.filters.tag) === -1) {
-      state.filters.tag = "";
-    }
-    host.hidden = tags.length === 0;
-    if (!tags.length) {
-      return;
-    }
-    tags.forEach(function (tag) {
-      var button = node("button", "tag-filter", tag);
-      button.type = "button";
-      button.setAttribute("aria-pressed", state.filters.tag === tag ? "true" : "false");
-      if (state.filters.tag === tag) {
-        button.classList.add("is-active");
-      }
-      button.addEventListener("click", function () {
-        state.filters.tag = state.filters.tag === tag ? "" : tag;
-        renderTags();
-        renderCatalog();
-      });
-      host.appendChild(button);
-    });
-  }
-
   function matches(plugin) {
     if (state.filters.type !== "all" && plugin.type !== state.filters.type) {
-      return false;
-    }
-    if (state.filters.tag && plugin.tags.indexOf(state.filters.tag) === -1) {
       return false;
     }
     var query = state.filters.query.trim().toLowerCase();
@@ -1601,7 +1553,6 @@
 
   function initCatalog() {
     initCatalogControls();
-    renderTags();
     loadCatalog();
   }
 

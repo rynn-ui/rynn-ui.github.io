@@ -578,8 +578,9 @@ class CDP {
     await cdp.eval(`document.querySelector('a.nav-link[href="admin.html"]').click()`);
     await waitFor(`location.pathname.endsWith("/admin.html") && document.body.getAttribute("data-page") === "admin"`, "admin nav redirect");
 
-    // 4. Plugins page (plugins.html) shows approved plugin & featured hero + dark persisted
+    // 4. Plugins page (plugins.html) shows approved plugin & featured hero + no tag-filter buttons + dark persisted
     await go("/plugins.html", `document.querySelectorAll(".plugin-card").length === 1`);
+    assert.equal(await cdp.eval(`document.querySelectorAll(".tag-filter, [data-tag-row]").length`), 0, "Tag filter buttons must not render on plugins page");
     assert.equal(await cdp.eval(`document.documentElement.getAttribute("data-theme")`), "dark");
     assert.ok(await cdp.eval(`document.querySelector("[data-featured-track]").innerText.includes("Eclipse Master Pack")`));
 
@@ -725,8 +726,9 @@ class CDP {
 
     // 8. Ban flow: admin bans user1 -> upload.html blocks user1
     backend.setUser("admin1");
-    await go("/admin.html", `document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 9`);
+    await go("/admin.html", `document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 9 && document.querySelectorAll(".admin-divider-head h2").length >= 2`);
     await cdp.eval(`document.querySelectorAll("[data-admin-tabs] .filter-tab")[4].click()`);
+    await waitFor(`document.querySelectorAll(".admin-item").length > 0 && document.body.innerText.includes("Alice Creator")`, "users tab loaded");
     await cdp.eval(`(() => {
       const cards = Array.from(document.querySelectorAll(".admin-item"));
       const alice = cards.find(c => c.innerText.includes("Alice Creator"));
