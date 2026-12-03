@@ -599,6 +599,7 @@ class CDP {
     assert.equal(await cdp.eval(`Boolean(document.querySelector("#plugins"))`), false);
     assert.equal(await cdp.eval(`document.querySelectorAll(".featured-card, [data-featured]").length`), 0, "App Store must not render extra small featured cards");
     assert.equal(await cdp.eval(`(() => { const c = document.querySelector(".app-card"); const b = c && c.querySelector(".featured-app-badge"); return Boolean(c && c.classList.contains("is-featured") && b && b.textContent.includes("Featured")); })()`), true, "Featured app card must render highlighted state and Featured badge");
+    assert.equal(await cdp.eval(`document.querySelectorAll("[data-install-banner]").length`), 0, "Install banner must not appear on PC/desktop viewport");
     assert.equal(await cdp.eval(`(() => { const a = document.querySelector(".play-install-btn"); return a.getAttribute("target") === "_blank" && a.getAttribute("rel") === "noopener noreferrer" && !a.hasAttribute("download"); })()`), true, "External APK link must open in new tab safely");
     assert.equal(await cdp.eval(`(() => { const c = document.querySelector(".app-card"); const th = c.querySelector(".play-list-thumb"); return getComputedStyle(c).flexDirection === "row" && Math.round(th.getBoundingClientRect().width) === 64; })()`), true, "App cards must use compact 64px horizontal Play row layout");
     assert.equal(await cdp.eval(`document.querySelector(".auth-signin").hidden && getComputedStyle(document.querySelector(".auth-signin")).display === "none"`), true, "Sign in button must be hidden when signed in");
@@ -783,11 +784,15 @@ class CDP {
     await go("/upload.html", `!document.querySelector("[data-upload-gate]").hidden`);
     assert.ok(await cdp.eval(`document.querySelector("[data-upload-gate]").innerText.includes("suspended")`));
 
-    // 9. 360px responsive + zero-emoji sweep across every page
+    // 9. 360px responsive + mobile install banner + zero-emoji sweep across every page
     await cdp.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
     for (const p of ["/index.html", "/plugins.html", "/plugin.html?id=eclipse-masterpack", "/app.html?id=keyflaw", "/upload.html", "/my-uploads.html", "/admin.html"]) {
       await go(p, `true`);
-      await new Promise((r) => setTimeout(r, 150));
+      await new Promise((r) => setTimeout(r, p === "/index.html" ? 1050 : 150));
+      if (p === "/index.html") {
+        assert.equal(await cdp.eval(`Boolean(document.querySelector("[data-install-banner]"))`), true, "Install banner must display on mobile viewport");
+      }
       const check = await cdp.eval(`({
         overflow: document.documentElement.scrollWidth > window.innerWidth,
         hasEmoji: /[\\u{1F300}-\\u{1FAFF}\\u{2600}-\\u{27BF}]/u.test(document.body.innerText)

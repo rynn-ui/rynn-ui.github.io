@@ -1,4 +1,4 @@
-const CACHE_NAME = "keyflaw-shell-v4";
+const CACHE_NAME = "keyflaw-shell-v5";
 const PRECACHE_URLS = [
   "./",
   "./index.html",

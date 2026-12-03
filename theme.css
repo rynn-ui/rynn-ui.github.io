@@ -2254,9 +2254,16 @@ ul {
 
 .install-copy {
   display: flex;
+  flex: 1 1 200px;
   align-items: center;
   gap: 12px;
   min-width: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .install-banner {
+    display: none;
+  }
 }
 
 .install-copy p {

@@ -4,6 +4,43 @@
   var THEME_KEY = "keyflaw-theme";
   var INSTALL_DISMISS_KEY = "keyflaw-install-dismissed";
   var deferredInstallPrompt = null;
+
+  function isMobileDevice() {
+    var ua = navigator.userAgent || "";
+    if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua)) {
+      return true;
+    }
+    if (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1) {
+      return true;
+    }
+    if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches && window.matchMedia("(max-width: 1024px)").matches) {
+      return true;
+    }
+    return false;
+  }
+
+  function isStandaloneMode() {
+    if (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) {
+      return true;
+    }
+    return Boolean(window.navigator && window.navigator.standalone);
+  }
+
+  window.addEventListener("beforeinstallprompt", function (event) {
+    if (!isMobileDevice()) {
+      return;
+    }
+    event.preventDefault();
+    deferredInstallPrompt = event;
+    if (document.body) {
+      showInstallBanner();
+    }
+  });
+
+  window.addEventListener("appinstalled", function () {
+    deferredInstallPrompt = null;
+    removeInstallBanner();
+  });
   var LINKS = [
     { href: "index.html", label: "App Store", page: "store" },
     { href: "plugins.html", label: "Plugins", page: "plugins" },
@@ -154,6 +191,11 @@
       if (window.innerWidth >= 768) {
         setNav(header, false);
       }
+      if (!isMobileDevice()) {
+        removeInstallBanner();
+      } else {
+        showInstallBanner();
+      }
     });
 
     initPwa();
@@ -166,8 +208,16 @@
     }
   }
 
+  function installGuideText() {
+    var ua = navigator.userAgent || "";
+    if (/iPad|iPhone|iPod/i.test(ua)) {
+      return "Tap Share in Safari, then choose Add to Home Screen.";
+    }
+    return "Open your browser menu and tap Add to Home screen or Install app.";
+  }
+
   function showInstallBanner() {
-    if (!deferredInstallPrompt || document.querySelector("[data-install-banner]")) {
+    if (!isMobileDevice() || !document.body || document.querySelector("[data-install-banner]")) {
       return;
     }
     try {
@@ -175,7 +225,7 @@
         return;
       }
     } catch (error) {}
-    if (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) {
+    if (isStandaloneMode()) {
       return;
     }
 
@@ -186,17 +236,29 @@
     banner.innerHTML =
       '<div class="install-copy">' +
         '<span class="install-icon" aria-hidden="true">' + ICONS.install + "</span>" +
-        '<div><strong>Install Keyflaw</strong><p>Add to Home Screen for offline catalog access.</p></div>' +
+        '<div><strong>Install Keyflaw</strong><p data-install-note>Add to Home Screen for offline catalog access.</p></div>' +
       "</div>" +
       '<div class="install-actions">' +
         '<button class="btn btn-primary btn-small" type="button" data-install-accept>Install</button>' +
         '<button class="btn btn-ghost btn-small" type="button" data-install-dismiss>Not now</button>' +
       "</div>";
 
-    banner.querySelector("[data-install-accept]").addEventListener("click", function () {
-      promptInstall();
+    var acceptBtn = banner.querySelector("[data-install-accept]");
+    var dismissBtn = banner.querySelector("[data-install-dismiss]");
+    var noteNode = banner.querySelector("[data-install-note]");
+
+    acceptBtn.addEventListener("click", function () {
+      if (deferredInstallPrompt) {
+        promptInstall();
+        return;
+      }
+      if (noteNode) {
+        noteNode.textContent = installGuideText();
+      }
+      acceptBtn.hidden = true;
+      dismissBtn.textContent = "Got it";
     });
-    banner.querySelector("[data-install-dismiss]").addEventListener("click", function () {
+    dismissBtn.addEventListener("click", function () {
       try {
         localStorage.setItem(INSTALL_DISMISS_KEY, "1");
       } catch (error) {}
@@ -224,16 +286,18 @@
       });
     }
 
-    window.addEventListener("beforeinstallprompt", function (event) {
-      event.preventDefault();
-      deferredInstallPrompt = event;
-      showInstallBanner();
-    });
+    if (!isMobileDevice()) {
+      return;
+    }
 
-    window.addEventListener("appinstalled", function () {
-      deferredInstallPrompt = null;
-      removeInstallBanner();
-    });
+    if (deferredInstallPrompt) {
+      showInstallBanner();
+      return;
+    }
+
+    window.setTimeout(function () {
+      showInstallBanner();
+    }, 900);
   }
 
   window.KeyflawPWA = {
