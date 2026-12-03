@@ -1,4 +1,4 @@
-const CACHE_NAME = "keyflaw-shell-v2";
+const CACHE_NAME = "keyflaw-shell-v3";
 const PRECACHE_URLS = [
   "./",
   "./index.html",
@@ -14,6 +14,7 @@ const PRECACHE_URLS = [
   "./upload.js",
   "./firebase-config.js",
   "./manifest.webmanifest",
+  "./icons/logo.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/icon-maskable-512.png"

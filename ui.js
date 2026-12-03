@@ -44,7 +44,7 @@
     host.innerHTML =
       '<div class="wrap nav-inner">' +
         '<a class="brand" href="index.html" aria-label="Keyflaw home">' +
-          '<span class="brand-mark" aria-hidden="true">' + ICONS.logo + "</span>" +
+          '<span class="brand-mark" aria-hidden="true"><img class="brand-logo" src="icons/logo.png" alt=""></span>' +
           '<span class="brand-text">Keyflaw</span>' +
         "</a>" +
         '<nav class="site-nav" id="siteNav" aria-label="Primary">' + navLinks() + "</nav>" +
