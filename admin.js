@@ -229,15 +229,21 @@
     });
   }
 
-  function workerUploadWithProgress(path, formData, onProgress) {
+  var activeUploadXhr = null;
+
+  function workerUploadWithProgress(path, payload, onProgress, contentType) {
     if (!state.user) {
       return Promise.reject(new Error("Sign in required."));
     }
     return state.user.getIdToken().then(function (token) {
       return new Promise(function (resolve, reject) {
         var xhr = new XMLHttpRequest();
+        activeUploadXhr = xhr;
         xhr.open("POST", WORKER_URL + path);
         xhr.setRequestHeader("Authorization", "Bearer " + token);
+        if (contentType) {
+          xhr.setRequestHeader("Content-Type", contentType);
+        }
 
         xhr.upload.onprogress = function (event) {
           if (typeof onProgress === "function") {
@@ -250,6 +256,7 @@
         };
 
         xhr.onload = function () {
+          activeUploadXhr = null;
           var json = {};
           try {
             json = JSON.parse(xhr.responseText || "{}");
@@ -264,14 +271,16 @@
         };
 
         xhr.onerror = function () {
+          activeUploadXhr = null;
           reject(new Error("Network error while uploading to Worker."));
         };
 
         xhr.onabort = function () {
+          activeUploadXhr = null;
           reject(new Error("Upload was cancelled."));
         };
 
-        xhr.send(formData);
+        xhr.send(payload);
       });
     });
   }
@@ -1982,12 +1991,18 @@
     fields.appendChild(urlField);
 
     var apkField = el("div", "field upload-field-wide");
-    apkField.appendChild(el("span", null, "Or upload .apk file (extracts app icon & uploads to GitHub Releases)"));
+    apkField.appendChild(el("span", null, "Or upload .apk file (extracts app icon & streams to GitHub Releases)"));
+    var apkPicker = el("div", "plugin-logo-picker");
     var apkInput = el("input", "input");
     apkInput.type = "file";
     apkInput.accept = ".apk";
+    var removeApkBtn = el("button", "btn btn-ghost btn-small", "Remove APK");
+    removeApkBtn.type = "button";
+    removeApkBtn.hidden = true;
+    apkPicker.appendChild(apkInput);
+    apkPicker.appendChild(removeApkBtn);
     var apkHint = el("span", "hint", "Optional if providing a Direct APK URL. Max 100 MB via Worker.");
-    apkField.appendChild(apkInput);
+    apkField.appendChild(apkPicker);
     apkField.appendChild(apkHint);
     fields.appendChild(apkField);
 
@@ -2025,23 +2040,32 @@
     logoHeading.appendChild(cropper.element);
     form.appendChild(logoHeading);
 
+    removeApkBtn.addEventListener("click", function () {
+      apkInput.value = "";
+      removeApkBtn.hidden = true;
+      apkHint.textContent = "APK removed (your cropped logo is preserved). Upload another .apk or use Direct APK URL.";
+    });
+
     apkInput.addEventListener("change", function () {
       var file = apkInput.files && apkInput.files[0];
       if (!file) {
+        removeApkBtn.hidden = true;
         apkHint.textContent = "Optional if providing a Direct APK URL. Max 100 MB via Worker.";
         return;
       }
+      removeApkBtn.hidden = false;
+      var mb = (file.size / (1024 * 1024)).toFixed(1);
       if (file.size > 100 * 1024 * 1024) {
-        apkHint.textContent = "Selected APK is over 100 MB. Host it on GitHub Releases or MediaFire and paste the Direct APK URL above.";
+        apkHint.textContent = "Selected APK is " + mb + " MB (over 100 MB Worker limit). Extracting logo now - click Remove APK and paste a Direct APK URL above.";
       } else {
-        apkHint.textContent = "Selected " + file.name + " (" + Math.max(1, Math.round(file.size / 1024)) + " KB). Scanning APK for icon...";
+        apkHint.textContent = "Selected " + file.name + " (" + mb + " MB). Scanning APK for icon...";
       }
       extractApkIcons(file).then(function (icons) {
         cropper.setApkCandidates(icons);
         if (file.size <= 100 * 1024 * 1024) {
           apkHint.textContent = icons.length
-            ? "Selected " + file.name + ". Extracted icon loaded into cropper below."
-            : "Selected " + file.name + ". No raster icon found inside APK - pick a PNG/JPG below if needed.";
+            ? "Selected " + file.name + " (" + mb + " MB). Extracted icon loaded into cropper below."
+            : "Selected " + file.name + " (" + mb + " MB). No raster icon found inside APK - pick a PNG/JPG below if needed.";
         }
       });
     });
@@ -2058,7 +2082,7 @@
       var tag = tagInput.value.trim() || ("v" + version);
       var changelog = notesInput.value.trim();
       var apkFile = apkInput.files && apkInput.files[0];
-      var manualUrl = urlInput.value.trim();
+      var manualUrl = safeUrl(urlInput.value.trim());
 
       if (!appName) {
         setStatus("App name is required.", "error");
@@ -2068,14 +2092,15 @@
         setStatus("Version is required.", "error");
         return;
       }
-      if (!apkFile && !safeUrl(manualUrl)) {
+      if (!apkFile && !manualUrl) {
         setStatus("Choose an .apk file or enter a valid Direct APK URL.", "error");
         return;
       }
-      if (apkFile && apkFile.size > 100 * 1024 * 1024 && !safeUrl(manualUrl)) {
-        setStatus("APK exceeds 100 MB Worker limit. Paste a GitHub or MediaFire Direct APK URL instead.", "error");
+      if (apkFile && apkFile.size > 100 * 1024 * 1024 && !manualUrl) {
+        setStatus("APK exceeds 100 MB Worker limit. Click Remove APK and paste a GitHub Release or MediaFire Direct APK URL.", "error");
         return;
       }
+      var useApkUpload = Boolean(apkFile && !manualUrl);
 
       var existing = state.apps.filter(function (a) {
         return a.id === appId;
@@ -2113,27 +2138,28 @@
         }
 
         return iconStep.then(function () {
-          if (apkFile) {
-            setLoadingModal(true, "Uploading APK...", "Uploading " + apkFile.name + " to GitHub Releases...", 32);
-            var apkForm = new FormData();
-            apkForm.append("file", apkFile);
-            apkForm.append("tag", tag);
-            apkForm.append("name", appName + " " + version);
-            apkForm.append("body", changelog);
-            return workerUploadWithProgress("/admin/release", apkForm, function (pct) {
-              var overall = 30 + Math.round(pct * 0.55);
+          if (useApkUpload) {
+            var mbLabel = (apkFile.size / (1024 * 1024)).toFixed(1) + " MB";
+            setLoadingModal(true, "Uploading APK (0%)", "Sending " + apkFile.name + " (" + mbLabel + ") to GitHub Releases...", 0);
+            var qs = new URLSearchParams({
+              tag: tag,
+              name: appName + " " + version,
+              assetName: apkFile.name || (appId + "-" + version + ".apk"),
+              body: changelog.slice(0, 1500)
+            }).toString();
+            return workerUploadWithProgress("/admin/release?" + qs, apkFile, function (pct) {
               setLoadingModal(
                 true,
                 pct >= 100 ? "Creating GitHub Release..." : "Uploading APK (" + pct + "%)",
-                pct >= 100 ? "Attaching APK asset to GitHub Release..." : "Sending " + apkFile.name + " (" + pct + "%)",
-                overall
+                pct >= 100 ? "Attaching APK asset on GitHub (please wait)..." : "Sending " + apkFile.name + " (" + mbLabel + ")...",
+                pct
               );
-            });
+            }, "application/vnd.android.package-archive");
           }
           setLoadingModal(true, "Linking APK download...", "Saving release URL...", 80);
           return Promise.resolve({
-            assetUrl: safeUrl(manualUrl),
-            size: 0
+            assetUrl: manualUrl,
+            size: apkFile ? apkFile.size : 0
           });
         }).then(function (rel) {
           setLoadingModal(true, "Updating App Store...", "Writing version and rebuilding storefront catalog...", 92);
@@ -2604,6 +2630,16 @@
   }
 
   function init() {
+    var cancelLoadingBtn = document.querySelector("[data-admin-loading-cancel]");
+    if (cancelLoadingBtn) {
+      cancelLoadingBtn.addEventListener("click", function () {
+        if (activeUploadXhr) {
+          activeUploadXhr.abort();
+        }
+        setLoadingModal(false);
+      });
+    }
+
     var refreshBtn = document.querySelector("[data-admin-refresh]");
     if (refreshBtn) {
       refreshBtn.addEventListener("click", function () {

@@ -544,7 +544,7 @@ async function deleteFileFromGitHub(env, repoPath, message, fetcher) {
   return { ok: true, deleted: true, path: repoPath };
 }
 
-async function createReleaseAndUploadApk(env, fields, file, fetcher) {
+async function createReleaseAndUploadApk(env, fields, payload, fetcher) {
   if (!env.GITHUB_TOKEN) {
     throw new HttpError(500, "Server configuration missing GITHUB_TOKEN.");
   }
@@ -553,7 +553,9 @@ async function createReleaseAndUploadApk(env, fields, file, fetcher) {
   const tag = String(fields.tag || "").trim();
   const name = String(fields.name || tag).trim();
   const body = String(fields.body || "").trim();
-  const assetName = String(fields.assetName || file.name || (tag + ".apk")).trim().replace(/[^a-zA-Z0-9._-]/g, "-");
+  const size = payload && typeof payload.size === "number" ? payload.size : 0;
+  const fallbackName = payload && payload.name ? payload.name : (tag + ".apk");
+  const assetName = String(fields.assetName || fallbackName).trim().replace(/[^a-zA-Z0-9._-]/g, "-");
 
   if (!tag || !SAFE_SEGMENT_RE.test(tag)) {
     throw new HttpError(400, "Invalid release tag.");
@@ -561,7 +563,7 @@ async function createReleaseAndUploadApk(env, fields, file, fetcher) {
   if (!assetName.toLowerCase().endsWith(".apk")) {
     throw new HttpError(400, "Release asset must be an .apk file.");
   }
-  if (!file || file.size <= 0) {
+  if (!payload || size <= 0) {
     throw new HttpError(400, "APK file is required.");
   }
 
@@ -602,14 +604,18 @@ async function createReleaseAndUploadApk(env, fields, file, fetcher) {
     throw new HttpError(502, "GitHub Release response missing upload_url.");
   }
   const uploadUrl = uploadBase + "?name=" + encodeURIComponent(assetName);
+  const uploadBody = typeof payload.stream === "function"
+    ? payload.stream()
+    : (payload.stream || await payload.arrayBuffer());
   const uploadRes = await fetcher(uploadUrl, {
     method: "POST",
     headers: {
       ...githubHeaders(env.GITHUB_TOKEN),
       "Content-Type": "application/vnd.android.package-archive",
-      "Content-Length": String(file.size)
+      "Content-Length": String(size)
     },
-    body: typeof file.stream === "function" ? file.stream() : await file.arrayBuffer()
+    body: uploadBody,
+    duplex: "half"
   });
 
   if (!uploadRes.ok) {
@@ -624,7 +630,7 @@ async function createReleaseAndUploadApk(env, fields, file, fetcher) {
     releaseUrl: release.html_url,
     assetUrl: asset.browser_download_url,
     assetName: asset.name,
-    size: asset.size || file.size
+    size: asset.size || size
   };
 }
 
@@ -1057,14 +1063,33 @@ async function handleAdminRelease(request, env, fetcher) {
   const user = await verifyFirebaseIdToken(idToken, projectId, fetcher);
   await requireAdmin(user.uid, idToken, env, fetcher);
 
-  const form = await request.formData();
-  const file = form.get("file");
+  const ct = String(request.headers.get("content-type") || "").toLowerCase();
+  if (ct.includes("multipart/form-data")) {
+    const form = await request.formData();
+    const file = form.get("file");
+    const bodyArg = file && typeof file.stream === "function"
+      ? { size: file.size, name: file.name, stream: file.stream() }
+      : file;
+    const result = await createReleaseAndUploadApk(env, {
+      tag: form.get("tag"),
+      name: form.get("name"),
+      body: form.get("body"),
+      assetName: form.get("assetName")
+    }, bodyArg, fetcher);
+    return { status: 201, body: result };
+  }
+
+  const url = new URL(request.url);
+  const size = Number(request.headers.get("content-length") || 0);
+  if (!request.body || size <= 0) {
+    throw new HttpError(400, "APK binary stream and Content-Length are required.");
+  }
   const result = await createReleaseAndUploadApk(env, {
-    tag: form.get("tag"),
-    name: form.get("name"),
-    body: form.get("body"),
-    assetName: form.get("assetName")
-  }, file, fetcher);
+    tag: url.searchParams.get("tag") || "",
+    name: url.searchParams.get("name") || "",
+    body: url.searchParams.get("body") || "",
+    assetName: url.searchParams.get("assetName") || "app.apk"
+  }, { size, name: url.searchParams.get("assetName") || "app.apk", stream: request.body }, fetcher);
 
   return { status: 201, body: result };
 }

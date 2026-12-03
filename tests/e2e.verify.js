@@ -550,6 +550,23 @@ class CDP {
       apkInp.dispatchEvent(new Event("change"));
     })()`);
     await waitFor(`!!document.querySelector(".logo-thumb-pick")`, "apk icon auto-extracted into cropper");
+    assert.ok(await cdp.eval(`Boolean(document.querySelector("[data-admin-loading-cancel]"))`), "Loading modal must have a Cancel button");
+    // Test Remove APK clears the file input while preserving extracted logo, then re-attach APK for streaming publish
+    await cdp.eval(`(() => {
+      const rm = Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === "Remove APK");
+      if (!rm || rm.hidden) throw new Error("Remove APK button must be visible after picking an APK");
+      rm.click();
+    })()`);
+    assert.equal(await cdp.eval(`document.querySelector('input[accept=".apk"]').files.length === 0 && Boolean(document.querySelector(".logo-thumb-pick"))`), true, "Remove APK should clear file input while preserving extracted icon");
+    await cdp.eval(`(async () => {
+      const buf = await fetch("${baseUrl}/__sample.apk").then(r => r.arrayBuffer());
+      const dt = new DataTransfer();
+      dt.items.add(new File([buf], "keyflaw-1.5.0.apk", { type: "application/vnd.android.package-archive" }));
+      const apkInp = document.querySelector('input[accept=".apk"]');
+      apkInp.files = dt.files;
+      apkInp.dispatchEvent(new Event("change"));
+    })()`);
+    await waitFor(`!!document.querySelector(".logo-thumb-pick")`, "re-attached apk icon");
     await cdp.eval(`document.querySelector("[data-admin-body] form button[type='submit']").click()`);
     await waitFor(`document.querySelector("[data-admin-status]").textContent.includes("Published Keyflaw v1.5.0") && document.querySelector("[data-admin-loading]").hidden`, "publish app v1.5.0");
 

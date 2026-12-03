@@ -2466,6 +2466,13 @@ ul {
   text-align: right;
 }
 
+.loading-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .publish-context-bar {
   display: flex;
   flex-wrap: wrap;

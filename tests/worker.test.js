@@ -507,3 +507,24 @@ test("plugin manage allows owner edit and delete, and blocks non-owner", async (
   const delBody = await delRes.json();
   assert.equal(delBody.action, "delete");
 });
+
+test("admin release supports raw binary streaming without multipart buffering", async () => {
+  const token = await signJwt({});
+  const { fetcher, calls } = createMockFetcher({ isAdmin: true });
+  const apkBytes = new Uint8Array(2048);
+
+  const res = await handleRequest(new Request("https://worker.test/admin/release?tag=v1.7.0&name=KeyflawX&assetName=KeyflawX-1.7.0.apk&body=Notes", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/vnd.android.package-archive",
+      "Content-Length": String(apkBytes.byteLength)
+    },
+    body: apkBytes
+  }), makeEnv(), { fetcher });
+  assert.equal(res.status, 201);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.assetName, "keyflaw-1.5.0.apk");
+  assert.ok(calls.some((c) => c.url.includes("uploads.github.com/") && c.url.includes("KeyflawX-1.7.0.apk")));
+});
