@@ -626,6 +626,9 @@
         if (!res.ok || json.ok === false) {
           throw new Error(json.error || "Action failed (HTTP " + res.status + ").");
         }
+        try {
+          localStorage.removeItem("keyflaw-catalog-v1");
+        } catch (e) {}
         return json;
       });
     });

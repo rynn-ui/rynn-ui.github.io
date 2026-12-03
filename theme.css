@@ -1163,9 +1163,11 @@ ul {
   background: var(--surface-2);
 }
 
-.plugin-shot img {
+.plugin-shot img,
+.plugin-shot canvas {
   width: 100%;
   height: 100%;
+  display: block;
   object-fit: cover;
 }
 
@@ -1409,9 +1411,11 @@ ul {
   background: var(--surface-2);
 }
 
-.detail-shot img {
+.detail-shot img,
+.detail-shot canvas {
   width: 100%;
   height: 100%;
+  display: block;
   object-fit: cover;
 }
 

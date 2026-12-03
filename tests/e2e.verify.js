@@ -720,15 +720,20 @@ class CDP {
     assert.ok(await cdp.eval(`document.body.innerText.includes("Missing preview screenshot")`), "Reject reason missing in my-uploads");
     assert.ok(await cdp.eval(`Array.from(document.querySelectorAll("button, a")).some(el => el.textContent.trim() === "Manage")`), "Manage button missing in my-uploads");
     assert.ok(await cdp.eval(`Array.from(document.querySelectorAll("button, a")).some(el => el.textContent.trim() === "Release new version")`), "Release new version link missing in my-uploads");
-    // Edit EMP description in Uploaded plugins -> Manage
+    // Edit EMP description & remove logo in Uploaded plugins -> Manage, then verify effect preview canvas renders on Plugins page
     await cdp.eval(`(() => {
       const card = Array.from(document.querySelectorAll(".upload-item")).find(c => c.innerText.includes("Eclipse Master Pack"));
       Array.from(card.querySelectorAll("button")).find(b => b.textContent.trim() === "Manage").click();
       const form = card.querySelector("form.upload-form");
       form.querySelector("textarea").value = "Updated creator description.";
+      const rmLogo = Array.from(form.querySelectorAll("button")).find(b => b.textContent.trim() === "Remove current logo");
+      if (rmLogo) rmLogo.click();
       form.querySelector('button[type="submit"]').click();
     })()`);
     await waitFor(`document.querySelector("[data-uploads-status]").textContent.includes("Saved changes")`, "creator manage save");
+    await go("/plugins.html", `document.querySelectorAll(".plugin-card").length === 1`);
+    assert.ok(await cdp.eval(`Boolean(document.querySelector(".plugin-shot canvas.effect-preview-canvas"))`), "Plugins without screenshot must render effect-based canvas artwork");
+    await go("/my-uploads.html", `document.querySelectorAll(".upload-item").length >= 2`);
     // Delete rejected aether_cc from Uploaded plugins
     await cdp.eval(`(() => {
       window.confirm = () => true;

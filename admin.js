@@ -344,6 +344,10 @@
           plugins: plugins,
           apps: apps,
           updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        }).then(function () {
+          try {
+            localStorage.removeItem("keyflaw-catalog-v1");
+          } catch (e) {}
         });
       });
     });

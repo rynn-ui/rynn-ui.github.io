@@ -375,7 +375,245 @@
     return "";
   }
 
-  function media(url, alt, className) {
+  function hashSeed(text) {
+    var h = 2166136261;
+    var s = String(text || "keyflaw");
+    for (var i = 0; i < s.length; i += 1) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return Math.abs(h);
+  }
+
+  function classifyEffect(plugin) {
+    var blob = [
+      plugin && plugin.name,
+      plugin && plugin.description,
+      plugin && plugin.id
+    ].concat(
+      plugin && Array.isArray(plugin.effects) ? plugin.effects : [],
+      plugin && Array.isArray(plugin.tags) ? plugin.tags : []
+    ).join(" ").toLowerCase();
+
+    if (/glass|frost|liquid|bokeh|blur/.test(blob)) {
+      return { kind: "glass", badge: "GLASS & BLUR", bg: "#09173b", primary: "#60a5fa", accent: "#bae6fd", secondary: "#38bdf8" };
+    }
+    if (/warp|bulge|pinch|ripple|fisheye|shockwave|turbulence|distort/.test(blob)) {
+      return { kind: "warp", badge: "WARP & LENS", bg: "#0a1336", primary: "#3b82f6", accent: "#38bdf8", secondary: "#a855f7" };
+    }
+    if (/cc_|color|mbl|hls|levels|tritone|twostrip|bloom|chroma|azure|aether|contrast|tone/.test(blob)) {
+      return { kind: "color", badge: "COLOR GRADING", bg: "#10122b", primary: "#f43f5e", accent: "#fbbf24", secondary: "#38bdf8" };
+    }
+    if (/shake|motion|oscillate|swing|flip|scale|repeat/.test(blob)) {
+      return { kind: "motion", badge: "MOTION & SHAKE", bg: "#081533", primary: "#2563eb", accent: "#34d399", secondary: "#60a5fa" };
+    }
+    if (/pixel|sort|glitch|raster|scan|3d|convolution|tracery|obsidian/.test(blob)) {
+      return { kind: "glitch", badge: "VFX & SHADERS", bg: "#090d1a", primary: "#ec4899", accent: "#38bdf8", secondary: "#818cf8" };
+    }
+    return { kind: "default", badge: "SHADER PACK", bg: "#0a173d", primary: "#1836b8", accent: "#60a5fa", secondary: "#93c5fd" };
+  }
+
+  function createEffectPreview(plugin) {
+    var canvas = node("canvas", "effect-preview-canvas");
+    canvas.width = 640;
+    canvas.height = 360;
+    canvas.setAttribute("aria-label", (plugin && plugin.name ? plugin.name : "Plugin") + " effect preview");
+    var ctx = canvas.getContext && canvas.getContext("2d");
+    if (!ctx) {
+      return null;
+    }
+
+    var info = classifyEffect(plugin || {});
+    var seed = hashSeed(plugin && (plugin.id || plugin.name));
+    var w = 640;
+    var h = 360;
+    var cx = 320 + ((seed % 7) - 3) * 14;
+    var cy = 165 + (((seed >> 4) % 5) - 2) * 8;
+
+    ctx.fillStyle = info.bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle background dot grid
+    ctx.fillStyle = "rgba(148, 163, 184, 0.14)";
+    for (var gx = 32; gx < w; gx += 32) {
+      for (var gy = 28; gy < h - 40; gy += 32) {
+        ctx.fillRect(gx, gy, 2, 2);
+      }
+    }
+
+    ctx.save();
+    if (info.kind === "warp") {
+      // Polar-distorted concentric grid & shockwave rings
+      ctx.strokeStyle = info.primary;
+      ctx.lineWidth = 2;
+      for (var r = 34; r <= 186; r += 26) {
+        ctx.globalAlpha = Math.max(0.2, 0.85 - r / 230);
+        ctx.beginPath();
+        for (var a = 0; a <= 64; a += 1) {
+          var th = (a / 64) * Math.PI * 2;
+          var wobble = Math.sin(th * 6 + r * 0.08 + (seed % 5)) * 7;
+          var rr = r + wobble;
+          var px = cx + Math.cos(th) * rr * 1.15;
+          var py = cy + Math.sin(th) * rr * 0.82;
+          if (a === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 0.7;
+      ctx.strokeStyle = info.accent;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(cx - 4, cy, 88, 62, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = info.secondary;
+      ctx.beginPath();
+      ctx.ellipse(cx + 5, cy + 2, 88, 62, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (info.kind === "glass") {
+      // Layered translucent frosted panes + bokeh specular circles
+      var circles = [
+        [150, 120, 56, info.primary],
+        [470, 110, 72, info.secondary],
+        [330, 210, 88, info.accent]
+      ];
+      circles.forEach(function (c) {
+        ctx.globalAlpha = 0.24;
+        ctx.fillStyle = c[3];
+        ctx.beginPath();
+        ctx.arc(c[0], c[1], c[2], 0, Math.PI * 2);
+        ctx.fill();
+      });
+      var panes = [
+        { x: cx - 150, y: 58, pw: 210, ph: 150, rot: -0.09, alpha: 0.16 },
+        { x: cx - 35, y: 82, pw: 225, ph: 156, rot: 0.07, alpha: 0.22 }
+      ];
+      panes.forEach(function (p) {
+        ctx.save();
+        ctx.translate(p.x + p.pw / 2, p.y + p.ph / 2);
+        ctx.rotate(p.rot);
+        ctx.globalAlpha = p.alpha;
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(-p.pw / 2, -p.ph / 2, p.pw, p.ph);
+        ctx.globalAlpha = 0.65;
+        ctx.strokeStyle = info.accent;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-p.pw / 2, -p.ph / 2, p.pw, p.ph);
+        ctx.restore();
+      });
+    } else if (info.kind === "color") {
+      // LUT S-curve scope + RGB waveform bars
+      var sx = 120;
+      var sy = 42;
+      var sw = 400;
+      var sh = 210;
+      ctx.globalAlpha = 0.22;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(sx, sy, sw, sh);
+      ctx.globalAlpha = 0.35;
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(sx, sy, sw, sh);
+      var channels = [
+        [info.primary, -18, 12],
+        [info.accent, 0, 0],
+        [info.secondary, 16, -14]
+      ];
+      channels.forEach(function (ch) {
+        ctx.globalAlpha = 0.9;
+        ctx.strokeStyle = ch[0];
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(sx + 16, sy + sh - 18);
+        ctx.bezierCurveTo(sx + 130, sy + sh - 18 + ch[1], sx + 260, sy + 24 + ch[2], sx + sw - 16, sy + 20);
+        ctx.stroke();
+      });
+      var swatches = [info.primary, info.accent, info.secondary, "#6366f1", "#10b981"];
+      swatches.forEach(function (col, idx) {
+        ctx.globalAlpha = 0.85;
+        ctx.fillStyle = col;
+        ctx.fillRect(sx + 18 + idx * 76, sy + sh - 10, 62, 6);
+      });
+    } else if (info.kind === "motion") {
+      // Motion trail frames & velocity arcs
+      ctx.lineWidth = 2.5;
+      for (var t = 0; t < 4; t += 1) {
+        ctx.save();
+        ctx.translate(cx + (t - 1.5) * 28, cy + Math.sin(t + seed) * 14);
+        ctx.rotate((t - 1.5) * 0.08);
+        ctx.globalAlpha = 0.24 + t * 0.2;
+        ctx.strokeStyle = t % 2 === 0 ? info.primary : info.accent;
+        ctx.strokeRect(-72, -48, 144, 96);
+        ctx.restore();
+      }
+      ctx.globalAlpha = 0.85;
+      ctx.strokeStyle = info.accent;
+      ctx.beginPath();
+      ctx.moveTo(90, cy + 50);
+      ctx.quadraticCurveTo(cx, cy - 90, w - 90, cy + 30);
+      ctx.stroke();
+    } else if (info.kind === "glitch") {
+      // Pixel sorter slices + chromatic frame
+      for (var b = 0; b < 18; b += 1) {
+        var bx = 76 + b * 28;
+        var bh = 40 + ((seed + b * 37) % 130);
+        var by = cy - bh / 2 + (((seed >> (b % 6)) % 5) - 2) * 10;
+        ctx.globalAlpha = 0.72;
+        ctx.fillStyle = b % 3 === 0 ? info.primary : (b % 3 === 1 ? info.accent : info.secondary);
+        ctx.fillRect(bx, by, 14, bh);
+      }
+      ctx.globalAlpha = 0.4;
+      ctx.fillStyle = "#ffffff";
+      for (var sl = 60; sl < h - 90; sl += 28) {
+        ctx.fillRect(64, sl, w - 128, 2);
+      }
+    } else {
+      // Default geometric studio wave lines + diamond crest
+      ctx.lineWidth = 2;
+      for (var k = 0; k < 5; k += 1) {
+        ctx.globalAlpha = 0.28 + k * 0.12;
+        ctx.strokeStyle = k % 2 === 0 ? info.primary : info.accent;
+        ctx.beginPath();
+        ctx.moveTo(40, 210 - k * 24);
+        ctx.bezierCurveTo(210, 90 + k * 14, 420, 260 - k * 16, w - 40, 120 + k * 12);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    // Bottom info strip showing effect category & actual effect names
+    ctx.fillStyle = "rgba(7, 14, 38, 0.84)";
+    ctx.fillRect(0, h - 78, w, 78);
+
+    ctx.fillStyle = info.primary;
+    ctx.fillRect(20, h - 62, 4, 44);
+
+    ctx.fillStyle = info.accent;
+    ctx.font = "700 12px system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(info.badge, 34, h - 46);
+
+    var effectSummary = "";
+    if (plugin && Array.isArray(plugin.effects) && plugin.effects.length) {
+      effectSummary = plugin.effects.slice(0, 2).join("  |  ") + (plugin.effects.length > 2 ? "  +" + (plugin.effects.length - 2) + " more" : "");
+    } else if (plugin && plugin.name) {
+      effectSummary = plugin.name;
+    } else {
+      effectSummary = "Keyflaw Effect Package";
+    }
+    if (effectSummary.length > 52) {
+      effectSummary = effectSummary.slice(0, 49) + "...";
+    }
+
+    ctx.fillStyle = "#f2f5ff";
+    ctx.font = "700 17px system-ui, sans-serif";
+    ctx.fillText(effectSummary, 34, h - 22);
+
+    return canvas;
+  }
+
+  function media(url, alt, className, plugin) {
     var box = node("div", className || "plugin-shot");
     var imageURL = safeUrl(url);
     if (imageURL) {
@@ -386,6 +624,14 @@
       image.decoding = "async";
       image.referrerPolicy = "no-referrer";
       box.appendChild(image);
+    } else if (plugin) {
+      var previewCanvas = createEffectPreview(plugin);
+      if (previewCanvas) {
+        box.appendChild(previewCanvas);
+      } else {
+        box.classList.add("is-fallback");
+        box.appendChild(icon("plugin"));
+      }
     } else {
       box.classList.add("is-fallback");
       box.appendChild(icon("plugin"));
@@ -428,7 +674,7 @@
 
   function pluginCard(plugin) {
     var card = node("article", "plugin-card card");
-    card.appendChild(media(plugin.screenshotURL, plugin.name + " preview", "plugin-shot"));
+    card.appendChild(media(plugin.screenshotURL, plugin.name + " preview", "plugin-shot", plugin));
 
     var body = node("div", "plugin-body");
     var chips = node("div", "plugin-chips");
@@ -1017,7 +1263,7 @@
 
   function detailHeader(plugin) {
     var header = node("section", "detail-hero card");
-    header.appendChild(media(plugin.screenshotURL, plugin.name + " preview", "detail-shot"));
+    header.appendChild(media(plugin.screenshotURL, plugin.name + " preview", "detail-shot", plugin));
 
     var copy = node("div", "detail-copy");
     var chips = node("div", "plugin-chips");
