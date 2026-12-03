@@ -1019,7 +1019,7 @@
 
     var bottom = node("div", "play-list-foot");
     var meta = node("div", "play-list-meta");
-    meta.appendChild(makePlayMetaPill("Official", true));
+    meta.appendChild(makePlayMetaPill("Official"));
     meta.appendChild(makePlayMetaPill(latest ? "v" + latest.version : "APK"));
     if (latest && latest.size) {
       meta.appendChild(node("span", "play-meta-text", formatSize(latest.size)));
@@ -1883,6 +1883,11 @@
       loadDetail();
     } else {
       initCatalog();
+      window.addEventListener("pageshow", function (event) {
+        if (event.persisted) {
+          loadCatalog();
+        }
+      });
     }
   }
 
