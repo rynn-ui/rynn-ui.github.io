@@ -598,6 +598,7 @@ class CDP {
     await go("/index.html", `document.querySelectorAll(".app-card").length === 1 && !document.querySelector('a.nav-link[href="admin.html"]').hidden`);
     assert.equal(await cdp.eval(`Boolean(document.querySelector("#plugins"))`), false);
     assert.equal(await cdp.eval(`document.querySelectorAll(".featured-card, [data-featured]").length`), 0, "App Store must not render extra small featured cards");
+    assert.equal(await cdp.eval(`(() => { const c = document.querySelector(".app-card"); const b = c && c.querySelector(".featured-app-badge"); return Boolean(c && c.classList.contains("is-featured") && b && b.textContent.includes("Featured")); })()`), true, "Featured app card must render highlighted state and Featured badge");
     assert.equal(await cdp.eval(`(() => { const a = document.querySelector(".play-install-btn"); return a.getAttribute("target") === "_blank" && a.getAttribute("rel") === "noopener noreferrer" && !a.hasAttribute("download"); })()`), true, "External APK link must open in new tab safely");
     assert.equal(await cdp.eval(`(() => { const c = document.querySelector(".app-card"); const th = c.querySelector(".play-list-thumb"); return getComputedStyle(c).flexDirection === "row" && Math.round(th.getBoundingClientRect().width) === 64; })()`), true, "App cards must use compact 64px horizontal Play row layout");
     assert.equal(await cdp.eval(`document.querySelector(".auth-signin").hidden && getComputedStyle(document.querySelector(".auth-signin")).display === "none"`), true, "Sign in button must be hidden when signed in");

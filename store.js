@@ -36,7 +36,8 @@
     app: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>',
     file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/></svg>',
     alert: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.8 20h18.4Z"/><path d="M12 9v5"/><path d="M12 17h.01"/></svg>',
-    arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>'
+    arrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>',
+    sparkle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/></svg>'
   };
 
   function node(tag, className, text) {
@@ -987,7 +988,7 @@
 
   function appCard(appItem) {
     var detailUrl = "app.html?id=" + encodeURIComponent(appItem.id);
-    var card = node("article", "app-card card play-row-card");
+    var card = node("article", "app-card card play-row-card" + (appItem.featured ? " is-featured" : ""));
     var iconBox = node("div", "app-icon play-list-thumb");
     var iconURL = safeUrl(appItem.iconURL);
     if (iconURL) {
@@ -1006,11 +1007,19 @@
     var latest = versions[0] || null;
 
     var body = node("div", "play-list-body");
+    var titleRow = node("div", "play-list-title-row");
     var title = node("h3", "play-list-title");
     var titleLink = node("a", null, appItem.name);
     titleLink.href = detailUrl;
     title.appendChild(titleLink);
-    body.appendChild(title);
+    titleRow.appendChild(title);
+    if (appItem.featured) {
+      var featuredBadge = node("span", "featured-app-badge");
+      featuredBadge.appendChild(icon("sparkle"));
+      featuredBadge.appendChild(node("span", null, "Featured"));
+      titleRow.appendChild(featuredBadge);
+    }
+    body.appendChild(titleRow);
 
     var descText = appItem.description ? shortText(appItem.description, 120) : "Keyflaw Official Android build";
     body.appendChild(node("p", "play-list-desc", descText));
