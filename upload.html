@@ -70,7 +70,7 @@
             </li>
             <li>
               <span class="feature-dot" aria-hidden="true"></span>
-              <span>Editable name, description, tags, and screenshot URL for the listing.</span>
+              <span>Editable name, description, tags, and optional plugin logo (.png or .jpg).</span>
             </li>
           </ul>
         </aside>
@@ -122,9 +122,14 @@
                 <span>Tags (comma-separated)</span>
                 <input class="input" type="text" maxlength="200" placeholder="glow, warp, color" data-upload-tags>
               </label>
-              <label class="field">
-                <span>Screenshot URL (optional)</span>
-                <input class="input" type="url" maxlength="500" placeholder="https://example.com/preview.png" data-upload-screenshot>
+              <label class="field upload-field-wide">
+                <span>Plugin logo (.png or .jpg, optional)</span>
+                <div class="plugin-logo-picker">
+                  <img class="published-app-thumb" data-upload-logo-preview hidden alt="Plugin logo preview">
+                  <input class="input" type="file" accept=".png,.jpg,.jpeg" data-upload-logo>
+                  <button class="btn btn-ghost btn-small" type="button" data-upload-logo-clear hidden>Remove logo</button>
+                </div>
+                <span class="hint">Shown on the plugin card and detail page. Max 2 MB.</span>
               </label>
             </div>
 
@@ -142,11 +147,6 @@
             <div class="preview-block">
               <h3>Detected effects</h3>
               <div class="effect-chips" data-preview-effects></div>
-            </div>
-
-            <div class="preview-block">
-              <h3>Parameters preview</h3>
-              <pre class="params-preview card" data-preview-params></pre>
             </div>
 
             <button class="btn btn-primary" type="submit" data-upload-submit disabled>Submit for review</button>

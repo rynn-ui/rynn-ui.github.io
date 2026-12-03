@@ -385,3 +385,125 @@ test("admin upload-asset uploads png icon for admins", async () => {
   assert.equal(body.path, "files/assets/keyflaw.png");
   assert.ok(body.url.endsWith("/files/assets/keyflaw.png"));
 });
+
+test("upload-logo uploads png logo for signed-in users and blocks banned users", async () => {
+  const token = await signJwt({});
+  const { fetcher } = createMockFetcher({ fileMissing: true });
+  const form = new FormData();
+  form.append("name", "eclipse-pack");
+  form.append("file", new File([new Uint8Array([137, 80, 78, 71])], "logo.png", { type: "image/png" }));
+
+  const res = await handleRequest(new Request("https://worker.test/upload-logo", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token },
+    body: form
+  }), makeEnv(), { fetcher });
+  assert.equal(res.status, 201);
+  const body = await res.json();
+  assert.equal(body.path, "files/assets/plugins/alice-uid-eclipse-pack.png");
+
+  const bannedMock = createMockFetcher({ banned: true, fileMissing: true });
+  const bannedForm = new FormData();
+  bannedForm.append("name", "eclipse-pack");
+  bannedForm.append("file", new File([new Uint8Array([137, 80, 78, 71])], "logo.png", { type: "image/png" }));
+  const bannedRes = await handleRequest(new Request("https://worker.test/upload-logo", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token },
+    body: bannedForm
+  }), makeEnv(), { fetcher: bannedMock.fetcher });
+  assert.equal(bannedRes.status, 403);
+});
+
+test("plugin manage allows owner edit and delete, and blocks non-owner", async () => {
+  const saPair = await crypto.subtle.generateKey(
+    { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+    true,
+    ["sign", "verify"]
+  );
+  const pkcs8 = Buffer.from(await crypto.subtle.exportKey("pkcs8", saPair.privateKey)).toString("base64");
+  const pem = "-----BEGIN PRIVATE KEY-----\n" + pkcs8 + "\n-----END PRIVATE KEY-----";
+  const saJson = JSON.stringify({ client_email: "worker@keyflaw.iam.gserviceaccount.com", private_key: pem });
+
+  const aliceToken = await signJwt({ sub: "alice-uid", user_id: "alice-uid" });
+  const bobToken = await signJwt({ sub: "bob-uid", user_id: "bob-uid" });
+  let pluginDoc = {
+    fields: {
+      name: { stringValue: "Glow Pack" },
+      description: { stringValue: "Old" },
+      status: { stringValue: "approved" },
+      uploaderUid: { stringValue: "alice-uid" },
+      fileRepoPath: { stringValue: "files/kfpack/glow-pack-1.0.0.kfpack" }
+    }
+  };
+  let commitCalls = [];
+  const base = createMockFetcher({});
+  const fetcher = async (url, init = {}) => {
+    const method = (init.method || "GET").toUpperCase();
+    if (url === "https://oauth2.googleapis.com/token") {
+      return new Response(JSON.stringify({ access_token: "ya29.mock", expires_in: 3600 }), { status: 200 });
+    }
+    if (url.endsWith("/documents/users/alice-uid") || url.endsWith("/documents/users/bob-uid")) {
+      return new Response(JSON.stringify({ fields: { banned: { booleanValue: false } } }), { status: 200 });
+    }
+    if (url.endsWith("/documents/plugins/glow-pack")) {
+      return new Response(JSON.stringify(pluginDoc), { status: 200 });
+    }
+    if (url.includes("/documents/plugins/glow-pack/versions")) {
+      return new Response(JSON.stringify({ documents: [] }), { status: 200 });
+    }
+    if (url.endsWith("/documents/pendingUploads/alice-uid")) {
+      return new Response(JSON.stringify({}), { status: 404 });
+    }
+    if (url.endsWith("/documents/catalog/main")) {
+      return new Response(JSON.stringify({
+        fields: {
+          plugins: {
+            arrayValue: {
+              values: [{ mapValue: { fields: { id: { stringValue: "glow-pack" }, name: { stringValue: "Glow Pack" } } } }]
+            }
+          }
+        }
+      }), { status: 200 });
+    }
+    if (url.endsWith(":commit")) {
+      commitCalls.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ writeResults: [] }), { status: 200 });
+    }
+    if (url.startsWith("https://api.github.com/")) {
+      if (method === "GET") return new Response(JSON.stringify({ sha: "abc" }), { status: 200 });
+      if (method === "DELETE") return new Response(JSON.stringify({ commit: { sha: "del" } }), { status: 200 });
+    }
+    return base.fetcher(url, init);
+  };
+
+  const forbiddenRes = await handleRequest(new Request("https://worker.test/plugin/manage", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + bobToken, "Content-Type": "application/json" },
+    body: JSON.stringify({ pluginId: "glow-pack", action: "edit", name: "Hacked" })
+  }), makeEnv({ FIREBASE_SERVICE_ACCOUNT: saJson }), { fetcher });
+  assert.equal(forbiddenRes.status, 403);
+
+  const editRes = await handleRequest(new Request("https://worker.test/plugin/manage", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + aliceToken, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      pluginId: "glow-pack",
+      action: "edit",
+      name: "Glow Pack Pro",
+      description: "Updated",
+      tags: ["glow", "pro"],
+      screenshotURL: "https://raw.githubusercontent.com/rynn-ui/rynn-ui.github.io/main/files/assets/plugins/glow.png"
+    })
+  }), makeEnv({ FIREBASE_SERVICE_ACCOUNT: saJson }), { fetcher });
+  assert.equal(editRes.status, 200);
+  assert.ok(commitCalls.length >= 2);
+
+  const delRes = await handleRequest(new Request("https://worker.test/plugin/manage", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + aliceToken, "Content-Type": "application/json" },
+    body: JSON.stringify({ pluginId: "glow-pack", action: "delete" })
+  }), makeEnv({ FIREBASE_SERVICE_ACCOUNT: saJson }), { fetcher });
+  assert.equal(delRes.status, 200);
+  const delBody = await delRes.json();
+  assert.equal(delBody.action, "delete");
+});

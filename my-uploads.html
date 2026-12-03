@@ -32,14 +32,16 @@
     <div class="wrap">
       <div class="page-head">
         <span class="chip">Your account</span>
-        <h1>My uploads</h1>
-        <p>Track every package you submit, see review notes, and publish new versions without losing your listing history.</p>
+        <h1>Uploaded plugins</h1>
+        <p>Upload packages, manage details and logos, delete listings, or release new versions.</p>
       </div>
 
       <div class="uploads-bar" data-auth-signed-in hidden>
         <span class="chip" data-quota-chip hidden></span>
-        <a class="btn btn-primary btn-small" href="upload.html">Upload a package</a>
+        <a class="btn btn-primary btn-small" href="upload.html">Upload plugin</a>
       </div>
+
+      <div class="notice-box" data-uploads-status hidden role="status"></div>
 
       <div class="card empty-state" data-uploads-empty>
         <span class="empty-icon" aria-hidden="true">

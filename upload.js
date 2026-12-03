@@ -589,6 +589,48 @@
     });
   }
 
+  function uploadLogoToWorker(file, name, idToken) {
+    var formData = new FormData();
+    formData.append("file", file);
+    formData.append("name", slugifyId(name || "plugin-logo"));
+    return fetch(WORKER_URL + "/upload-logo", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + idToken
+      },
+      body: formData
+    }).then(function (res) {
+      return res.json().catch(function () {
+        return {};
+      }).then(function (json) {
+        if (!res.ok || json.ok === false) {
+          throw new Error(json.error || "Logo upload failed (HTTP " + res.status + ").");
+        }
+        return json.url || "";
+      });
+    });
+  }
+
+  function managePluginViaWorker(payload, idToken) {
+    return fetch(WORKER_URL + "/plugin/manage", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + idToken,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(payload)
+    }).then(function (res) {
+      return res.json().catch(function () {
+        return {};
+      }).then(function (json) {
+        if (!res.ok || json.ok === false) {
+          throw new Error(json.error || "Action failed (HTTP " + res.status + ").");
+        }
+        return json;
+      });
+    });
+  }
+
   function commitSubmission(user, payload, fileRepoPath) {
     var batch = db.batch();
     var now = firebase.firestore.FieldValue.serverTimestamp();
@@ -769,6 +811,62 @@
       });
     }
 
+    var logoInput = document.querySelector("[data-upload-logo]");
+    var logoPreview = document.querySelector("[data-upload-logo-preview]");
+    var logoClearBtn = document.querySelector("[data-upload-logo-clear]");
+    var logoObjectUrl = "";
+
+    function clearLogoSelection() {
+      if (logoInput) {
+        logoInput.value = "";
+      }
+      if (logoObjectUrl) {
+        try { URL.revokeObjectURL(logoObjectUrl); } catch (e) {}
+        logoObjectUrl = "";
+      }
+      if (logoPreview) {
+        logoPreview.hidden = true;
+        logoPreview.removeAttribute("src");
+      }
+      if (logoClearBtn) {
+        logoClearBtn.hidden = true;
+      }
+    }
+
+    if (logoInput) {
+      logoInput.addEventListener("change", function () {
+        var imgFile = logoInput.files && logoInput.files[0];
+        if (!imgFile) {
+          clearLogoSelection();
+          return;
+        }
+        if (!/\.(png|jpe?g)$/i.test(imgFile.name || "")) {
+          clearLogoSelection();
+          setStatus("[data-upload-status]", "Plugin logo must be a .png or .jpg image.", "error");
+          return;
+        }
+        if (imgFile.size > 2 * 1024 * 1024) {
+          clearLogoSelection();
+          setStatus("[data-upload-status]", "Plugin logo must be 2 MB or smaller.", "error");
+          return;
+        }
+        if (logoObjectUrl) {
+          try { URL.revokeObjectURL(logoObjectUrl); } catch (e) {}
+        }
+        logoObjectUrl = URL.createObjectURL(imgFile);
+        if (logoPreview) {
+          logoPreview.src = logoObjectUrl;
+          logoPreview.hidden = false;
+        }
+        if (logoClearBtn) {
+          logoClearBtn.hidden = false;
+        }
+      });
+    }
+    if (logoClearBtn) {
+      logoClearBtn.addEventListener("click", clearLogoSelection);
+    }
+
     if (form) {
       form.addEventListener("submit", function (event) {
         event.preventDefault();
@@ -787,8 +885,7 @@
         var version = (form.querySelector("[data-upload-version]").value || "").trim();
         var description = (form.querySelector("[data-upload-description]").value || "").trim();
         var tags = parseTags(form.querySelector("[data-upload-tags]").value || "");
-        var rawShot = (form.querySelector("[data-upload-screenshot]").value || "").trim();
-        var screenshotURL = rawShot ? safeUrl(rawShot) : "";
+        var logoFile = !state.updateTarget && logoInput && logoInput.files ? logoInput.files[0] : null;
         var changelog = (form.querySelector("[data-upload-changelog]").value || "").trim().slice(0, 2000);
 
         if (!state.updateTarget) {
@@ -800,8 +897,12 @@
             setStatus("[data-upload-status]", "Enter an author name (1 to 80 characters).", "error");
             return;
           }
-          if (rawShot && !screenshotURL) {
-            setStatus("[data-upload-status]", "Screenshot URL must start with http:// or https://.", "error");
+          if (logoFile && !/\.(png|jpe?g)$/i.test(logoFile.name || "")) {
+            setStatus("[data-upload-status]", "Plugin logo must be a .png or .jpg image.", "error");
+            return;
+          }
+          if (logoFile && logoFile.size > 2 * 1024 * 1024) {
+            setStatus("[data-upload-status]", "Plugin logo must be 2 MB or smaller.", "error");
             return;
           }
         }
@@ -819,7 +920,7 @@
           author: author,
           description: description.slice(0, 2000),
           tags: tags,
-          screenshotURL: screenshotURL.slice(0, 500),
+          screenshotURL: "",
           version: version,
           versionCode: state.parsed.versionCode,
           effects: state.parsed.effects,
@@ -838,6 +939,7 @@
         }
         setStatus("[data-upload-status]", "Checking account limits...", "");
 
+        var authToken = "";
         checkEligibility(current.user).then(function (elig) {
           if (elig.banned) {
             throw new Error("This account is suspended from uploading.");
@@ -852,8 +954,17 @@
         }).then(function () {
           return current.user.getIdToken();
         }).then(function (token) {
+          authToken = token;
+          if (logoFile) {
+            setStatus("[data-upload-status]", "Uploading plugin logo...", "");
+            return uploadLogoToWorker(logoFile, payload.pluginId, authToken).then(function (logoUrl) {
+              payload.screenshotURL = logoUrl.slice(0, 500);
+            });
+          }
+          return null;
+        }).then(function () {
           setStatus("[data-upload-status]", "Uploading package...", "");
-          return sendToWorker(state.parsed.file, payload, token, function (pct) {
+          return sendToWorker(state.parsed.file, payload, authToken, function (pct) {
             if (progressBar) {
               progressBar.style.width = pct + "%";
             }
@@ -868,6 +979,7 @@
         }).then(function () {
           state.parsed = null;
           form.reset();
+          clearLogoSelection();
           renderPreview(null);
           setStatus("[data-upload-status]", "Submitted for review. Track status in My Uploads.", "success");
           return checkEligibility(current.user);
@@ -911,7 +1023,7 @@
     return "chip chip-status-pending";
   }
 
-  function renderSubmissionCard(item) {
+  function renderSubmissionCard(item, user, reloadList) {
     var card = el("article", "card panel upload-item");
     var head = el("div", "upload-item-head");
     var chips = el("div", "plugin-chips");
@@ -924,7 +1036,19 @@
     }
     card.appendChild(head);
 
-    card.appendChild(el("h3", "upload-item-title", item.name || item.id));
+    var titleRow = el("div", "published-app-main");
+    if (item.screenshotURL) {
+      var logoThumb = el("img", "published-app-thumb");
+      logoThumb.src = safeUrl(item.screenshotURL);
+      logoThumb.alt = "";
+      titleRow.appendChild(logoThumb);
+    }
+    var titleText = el("div", "admin-team-text");
+    titleText.appendChild(el("h3", "upload-item-title", item.name || item.id));
+    titleText.appendChild(el("span", "hint", item.id));
+    titleRow.appendChild(titleText);
+    card.appendChild(titleRow);
+
     if (item.description) {
       card.appendChild(el("p", "plugin-description", item.description));
     }
@@ -937,12 +1061,16 @@
     }
 
     var actions = el("div", "plugin-actions");
+    var manageBtn = el("button", "btn btn-ghost btn-small", "Manage");
+    manageBtn.type = "button";
+    actions.appendChild(manageBtn);
+
     if (item.status === "approved") {
       var viewLink = el("a", "btn btn-ghost btn-small", "View in store");
       viewLink.href = "plugin.html?id=" + encodeURIComponent(item.id);
       actions.appendChild(viewLink);
 
-      var updateLink = el("a", "btn btn-primary btn-small", "Upload new version");
+      var updateLink = el("a", "btn btn-primary btn-small", "Release new version");
       updateLink.href = "upload.html?update=" + encodeURIComponent(item.id);
       if (state.eligibility.pending || state.eligibility.banned || state.eligibility.remainingToday <= 0) {
         updateLink.setAttribute("aria-disabled", "true");
@@ -954,9 +1082,146 @@
       retryLink.href = "upload.html";
       actions.appendChild(retryLink);
     }
-    if (actions.childElementCount) {
-      card.appendChild(actions);
-    }
+
+    var deleteBtn = el("button", "btn btn-ghost btn-small btn-danger-outline", "Delete");
+    deleteBtn.type = "button";
+    deleteBtn.addEventListener("click", function () {
+      if (!window.confirm("Delete " + (item.name || item.id) + " permanently? This removes its package file from the store.")) {
+        return;
+      }
+      deleteBtn.disabled = true;
+      setStatus("[data-uploads-status]", "Deleting " + (item.name || item.id) + "...", "");
+      user.getIdToken().then(function (token) {
+        return managePluginViaWorker({ action: "delete", pluginId: item.id }, token);
+      }).then(function () {
+        setStatus("[data-uploads-status]", "Deleted " + (item.name || item.id) + ".", "success");
+        reloadList();
+      }).catch(function (error) {
+        deleteBtn.disabled = false;
+        setStatus("[data-uploads-status]", error && error.message ? error.message : "Could not delete plugin.", "error");
+      });
+    });
+    actions.appendChild(deleteBtn);
+    card.appendChild(actions);
+
+    var editForm = el("form", "upload-form");
+    editForm.hidden = true;
+    var editFields = el("div", "upload-fields");
+
+    var nameField = el("label", "field");
+    nameField.appendChild(el("span", null, "Plugin name"));
+    var nameInput = el("input", "input");
+    nameInput.maxLength = 100;
+    nameInput.value = item.name || "";
+    nameField.appendChild(nameInput);
+    editFields.appendChild(nameField);
+
+    var tagsField = el("label", "field");
+    tagsField.appendChild(el("span", null, "Tags (comma-separated)"));
+    var tagsInput = el("input", "input");
+    tagsInput.value = Array.isArray(item.tags) ? item.tags.join(", ") : "";
+    tagsField.appendChild(tagsInput);
+    editFields.appendChild(tagsField);
+
+    var descField = el("label", "field upload-field-wide");
+    descField.appendChild(el("span", null, "Description"));
+    var descInput = el("textarea", "textarea");
+    descInput.rows = 3;
+    descInput.maxLength = 2000;
+    descInput.value = item.description || "";
+    descField.appendChild(descInput);
+    editFields.appendChild(descField);
+
+    var logoField = el("label", "field upload-field-wide");
+    logoField.appendChild(el("span", null, "Plugin logo (.png or .jpg, optional)"));
+    var logoPicker = el("div", "plugin-logo-picker");
+    var editLogoInput = el("input", "input");
+    editLogoInput.type = "file";
+    editLogoInput.accept = ".png,.jpg,.jpeg";
+    var keepCurrentLogo = Boolean(item.screenshotURL);
+    var clearLogoBtn = el("button", "btn btn-ghost btn-small", "Remove current logo");
+    clearLogoBtn.type = "button";
+    clearLogoBtn.hidden = !keepCurrentLogo;
+    clearLogoBtn.addEventListener("click", function () {
+      editLogoInput.value = "";
+      keepCurrentLogo = false;
+      clearLogoBtn.hidden = true;
+    });
+    editLogoInput.addEventListener("change", function () {
+      var f = editLogoInput.files && editLogoInput.files[0];
+      if (f) {
+        keepCurrentLogo = false;
+        clearLogoBtn.hidden = false;
+      }
+    });
+    logoPicker.appendChild(editLogoInput);
+    logoPicker.appendChild(clearLogoBtn);
+    logoField.appendChild(logoPicker);
+    editFields.appendChild(logoField);
+    editForm.appendChild(editFields);
+
+    var editActions = el("div", "plugin-actions");
+    var saveBtn = el("button", "btn btn-primary btn-small", "Save changes");
+    saveBtn.type = "submit";
+    var cancelBtn = el("button", "btn btn-ghost btn-small", "Cancel");
+    cancelBtn.type = "button";
+    cancelBtn.addEventListener("click", function () {
+      editForm.hidden = true;
+    });
+    editActions.appendChild(saveBtn);
+    editActions.appendChild(cancelBtn);
+    editForm.appendChild(editActions);
+
+    manageBtn.addEventListener("click", function () {
+      editForm.hidden = !editForm.hidden;
+    });
+
+    editForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var nextName = nameInput.value.trim();
+      if (!nextName || nextName.length > 100) {
+        setStatus("[data-uploads-status]", "Plugin name must be 1 to 100 characters.", "error");
+        return;
+      }
+      var imgFile = editLogoInput.files && editLogoInput.files[0];
+      if (imgFile && !/\.(png|jpe?g)$/i.test(imgFile.name || "")) {
+        setStatus("[data-uploads-status]", "Plugin logo must be a .png or .jpg image.", "error");
+        return;
+      }
+      if (imgFile && imgFile.size > 2 * 1024 * 1024) {
+        setStatus("[data-uploads-status]", "Plugin logo must be 2 MB or smaller.", "error");
+        return;
+      }
+
+      saveBtn.disabled = true;
+      setStatus("[data-uploads-status]", "Saving plugin changes...", "");
+      var authToken = "";
+      user.getIdToken().then(function (token) {
+        authToken = token;
+        if (imgFile) {
+          setStatus("[data-uploads-status]", "Uploading new logo...", "");
+          return uploadLogoToWorker(imgFile, item.id, authToken);
+        }
+        return keepCurrentLogo ? (item.screenshotURL || "") : "";
+      }).then(function (nextLogoUrl) {
+        return managePluginViaWorker({
+          action: "edit",
+          pluginId: item.id,
+          name: nextName,
+          description: descInput.value.trim(),
+          tags: parseTags(tagsInput.value),
+          screenshotURL: nextLogoUrl || ""
+        }, authToken);
+      }).then(function () {
+        setStatus("[data-uploads-status]", "Saved changes for " + nextName + ".", "success");
+        reloadList();
+      }).catch(function (error) {
+        saveBtn.disabled = false;
+        setStatus("[data-uploads-status]", error && error.message ? error.message : "Could not save changes.", "error");
+      });
+    });
+
+    card.appendChild(editForm);
 
     var versionsHost = el("div", "upload-versions");
     card.appendChild(versionsHost);
@@ -1038,7 +1303,7 @@
         emptyHost.hidden = true;
         listHost.hidden = false;
         items.forEach(function (item) {
-          listHost.appendChild(renderSubmissionCard(item));
+          listHost.appendChild(renderSubmissionCard(item, user, load));
         });
       }).catch(function () {
         setStatus("[data-auth-message]", "Could not load your submissions right now.", "error");

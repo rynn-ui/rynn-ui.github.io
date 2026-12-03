@@ -126,6 +126,51 @@ function createSharedBackend() {
           res.end(JSON.stringify(this.getUser()));
           return;
         }
+        if (url.pathname === "/__mock/worker/upload-logo") {
+          const origin = "http://" + (req.headers.host || "127.0.0.1");
+          res.writeHead(201, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true, path: "files/assets/plugins/user1-emp.png", url: origin + "/icons/icon-192.png" }));
+          return;
+        }
+        if (url.pathname === "/__mock/worker/plugin/manage") {
+          const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+          const pluginPath = "plugins/" + body.pluginId;
+          const existing = store[pluginPath];
+          if (!existing || existing.uploaderUid !== currentUid) {
+            res.writeHead(403, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ ok: false, error: "Forbidden" }));
+            return;
+          }
+          if (body.action === "edit") {
+            store[pluginPath] = Object.assign({}, existing, {
+              name: body.name,
+              description: body.description,
+              tags: body.tags,
+              screenshotURL: body.screenshotURL || ""
+            });
+            if (store["catalog/main"] && Array.isArray(store["catalog/main"].plugins)) {
+              store["catalog/main"].plugins = store["catalog/main"].plugins.map((p) => p.id === body.pluginId
+                ? Object.assign({}, p, { name: body.name, description: body.description, tags: body.tags, screenshotURL: body.screenshotURL || "" })
+                : p);
+            }
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ ok: true, action: "edit" }));
+            return;
+          }
+          if (body.action === "delete") {
+            delete store[pluginPath];
+            Object.keys(store).filter((k) => k.startsWith(pluginPath + "/")).forEach((k) => delete store[k]);
+            if (store["pendingUploads/" + currentUid] && store["pendingUploads/" + currentUid].pluginId === body.pluginId) {
+              delete store["pendingUploads/" + currentUid];
+            }
+            if (store["catalog/main"] && Array.isArray(store["catalog/main"].plugins)) {
+              store["catalog/main"].plugins = store["catalog/main"].plugins.filter((p) => p.id !== body.pluginId);
+            }
+            res.writeHead(200, { "Content-Type": "application/json" });
+            res.end(JSON.stringify({ ok: true, action: "delete" }));
+            return;
+          }
+        }
         if (url.pathname === "/__mock/worker/admin/upload-asset") {
           res.writeHead(201, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ ok: true, path: "files/assets/keyflaw.png", url: "/icons/icon-192.png" }));
@@ -438,7 +483,7 @@ class CDP {
       throw new Error("Timed out waiting for: " + msg);
     }
 
-    // 1. Creator uploads EMP.kfplug on upload.html
+    // 1. Creator uploads EMP.kfplug with optional logo on upload.html
     backend.setUser("user1");
     await go("/upload.html", `!document.querySelector("[data-upload-form]").hidden`);
     await cdp.eval(`(async () => {
@@ -448,8 +493,14 @@ class CDP {
       const inp = document.querySelector("[data-upload-file]");
       inp.files = dt.files;
       inp.dispatchEvent(new Event("change"));
+      const logoBuf = await fetch("${baseUrl}/icons/icon-192.png").then(r => r.arrayBuffer());
+      const ldt = new DataTransfer();
+      ldt.items.add(new File([logoBuf], "emp-logo.png", { type: "image/png" }));
+      const lInp = document.querySelector("[data-upload-logo]");
+      lInp.files = ldt.files;
+      lInp.dispatchEvent(new Event("change"));
     })()`);
-    await waitFor(`!document.querySelector("[data-upload-submit]").disabled`, "EMP inspect");
+    await waitFor(`!document.querySelector("[data-upload-submit]").disabled && !document.querySelector("[data-upload-logo-preview]").hidden`, "emp inspect with logo");
     await cdp.eval(`document.querySelector("[data-upload-submit]").click()`);
     await waitFor(`document.querySelector("[data-upload-status]").textContent.includes("Submitted for review")`, "EMP submit");
 
@@ -532,11 +583,13 @@ class CDP {
     assert.equal(await cdp.eval(`document.documentElement.getAttribute("data-theme")`), "dark");
     assert.ok(await cdp.eval(`document.querySelector("[data-featured-track]").innerText.includes("Eclipse Master Pack")`));
 
-    // 5. Plugin detail: non-admin user does NOT see Admin Console tab, submits review + report
+    // 5. Plugin detail: non-admin user does NOT see Admin Console tab or Parameters, sees logo, submits review + report
     backend.setUser("user1");
     await go("/plugin.html?id=eclipse-masterpack", `Boolean(document.querySelector("[data-review-form]")) && !document.querySelector("[data-review-form]").hidden`);
     assert.equal(await cdp.eval(`document.querySelector('a.nav-link[href="admin.html"]').hidden`), true);
     assert.equal(await cdp.eval(`getComputedStyle(document.querySelector('a.nav-link[href="admin.html"]')).display`), "none");
+    assert.equal(await cdp.eval(`Boolean(document.querySelector(".params-preview"))`), false, "Parameters preview must not appear on plugin detail page");
+    assert.ok(await cdp.eval(`Boolean(document.querySelector('.detail-shot img[src*="icon-192.png"]'))`), "Uploaded plugin logo should render on plugin detail page");
     await cdp.eval(`(() => { const f = document.querySelector("[data-review-form]"); f.querySelector("textarea").value = "Awesome pack!"; f.dispatchEvent(new Event("submit", { cancelable: true })); })()`);
     await waitFor(`document.querySelector("[data-review-message]").textContent.includes("Review saved")`, "review saved");
     await cdp.eval(`(() => { const f = document.querySelector("[data-report-form]"); f.querySelector("textarea").value = "Test report"; f.dispatchEvent(new Event("submit", { cancelable: true })); })()`);
@@ -651,6 +704,24 @@ class CDP {
     backend.setUser("user1");
     await go("/my-uploads.html", `document.querySelectorAll(".upload-item").length >= 2`);
     assert.ok(await cdp.eval(`document.body.innerText.includes("Missing preview screenshot")`), "Reject reason missing in my-uploads");
+    assert.ok(await cdp.eval(`Array.from(document.querySelectorAll("button, a")).some(el => el.textContent.trim() === "Manage")`), "Manage button missing in my-uploads");
+    assert.ok(await cdp.eval(`Array.from(document.querySelectorAll("button, a")).some(el => el.textContent.trim() === "Release new version")`), "Release new version link missing in my-uploads");
+    // Edit EMP description in Uploaded plugins -> Manage
+    await cdp.eval(`(() => {
+      const card = Array.from(document.querySelectorAll(".upload-item")).find(c => c.innerText.includes("Eclipse Master Pack"));
+      Array.from(card.querySelectorAll("button")).find(b => b.textContent.trim() === "Manage").click();
+      const form = card.querySelector("form.upload-form");
+      form.querySelector("textarea").value = "Updated creator description.";
+      form.querySelector('button[type="submit"]').click();
+    })()`);
+    await waitFor(`document.querySelector("[data-uploads-status]").textContent.includes("Saved changes")`, "creator manage save");
+    // Delete rejected aether_cc from Uploaded plugins
+    await cdp.eval(`(() => {
+      window.confirm = () => true;
+      const card = Array.from(document.querySelectorAll(".upload-item")).find(c => /aether_cc|Aether CC/i.test(c.innerText));
+      Array.from(card.querySelectorAll("button")).find(b => b.textContent.trim() === "Delete").click();
+    })()`);
+    await waitFor(`document.querySelector("[data-uploads-status]").textContent.includes("Deleted ") && document.querySelectorAll(".upload-item").length === 1`, "creator delete plugin");
 
     // 8. Ban flow: admin bans user1 -> upload.html blocks user1
     backend.setUser("admin1");

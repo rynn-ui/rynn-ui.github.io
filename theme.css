@@ -2549,6 +2549,18 @@ ul {
   height: 18px;
 }
 
+.plugin-logo-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.plugin-logo-picker .input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
 @keyframes kf-spin {
   to {
     transform: rotate(360deg);

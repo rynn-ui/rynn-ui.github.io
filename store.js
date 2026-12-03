@@ -1085,27 +1085,19 @@
   }
 
   function renderEffects(plugin) {
-    if (!plugin.effects.length && !plugin.paramsPreview) {
+    if (!plugin.effects.length) {
       return null;
     }
     var section = node("section", "section");
-    section.appendChild(sectionTitle("Effects", "Inside the package", "Every effect and parameter preview included in this release."));
-    if (plugin.effects.length) {
-      var list = node("ul", "feature-list card panel");
-      plugin.effects.forEach(function (effect) {
-        var item = node("li");
-        item.appendChild(node("span", "feature-dot"));
-        item.appendChild(node("span", null, effect));
-        list.appendChild(item);
-      });
-      section.appendChild(list);
-    }
-    if (plugin.paramsPreview) {
-      var paramsCard = node("div", "card panel params-card");
-      paramsCard.appendChild(node("h3", null, "Parameters"));
-      paramsCard.appendChild(node("p", "params-preview", plugin.paramsPreview));
-      section.appendChild(paramsCard);
-    }
+    section.appendChild(sectionTitle("Effects", "Inside the package", "Every effect included in this release."));
+    var list = node("ul", "feature-list card panel");
+    plugin.effects.forEach(function (effect) {
+      var item = node("li");
+      item.appendChild(node("span", "feature-dot"));
+      item.appendChild(node("span", null, effect));
+      list.appendChild(item);
+    });
+    section.appendChild(list);
     return section;
   }
 

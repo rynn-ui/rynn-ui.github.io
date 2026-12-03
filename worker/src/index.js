@@ -791,13 +791,7 @@ async function handleAdminDeleteFile(request, env, fetcher) {
   return { status: 200, body: result };
 }
 
-async function handleAdminUploadAsset(request, env, fetcher) {
-  const projectId = env.FIREBASE_PROJECT_ID || "keyflaw";
-  const idToken = bearerToken(request);
-  const user = await verifyFirebaseIdToken(idToken, projectId, fetcher);
-  await requireAdmin(user.uid, idToken, env, fetcher);
-
-  const form = await request.formData();
+async function uploadAssetFile(form, pathPrefix, env, fetcher, fallbackName) {
   const file = form.get("file");
   if (!file || typeof file.arrayBuffer !== "function") {
     throw new HttpError(400, "Image file is required.");
@@ -810,12 +804,251 @@ async function handleAdminUploadAsset(request, env, fetcher) {
     throw new HttpError(400, "Image must be 2 MB or smaller.");
   }
   const ext = match[1].toLowerCase() === "jpeg" ? "jpg" : match[1].toLowerCase();
-  const rawSlug = String(form.get("name") || file.name.replace(/\.[^.]+$/, "")).toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+  const rawSlug = String(form.get("name") || fallbackName || file.name.replace(/\.[^.]+$/, "")).toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
   const slug = (rawSlug || "asset").slice(0, 64);
-  const repoPath = "files/assets/" + slug + "." + ext;
+  const repoPath = pathPrefix + slug + "." + ext;
   const bytes = new Uint8Array(await file.arrayBuffer());
   const uploaded = await upsertFileToGitHub(env, repoPath, bytes, "Upload asset: " + slug + "." + ext, fetcher);
   return { status: 201, body: { ok: true, path: uploaded.path, url: uploaded.url } };
+}
+
+async function handleAdminUploadAsset(request, env, fetcher) {
+  const projectId = env.FIREBASE_PROJECT_ID || "keyflaw";
+  const idToken = bearerToken(request);
+  const user = await verifyFirebaseIdToken(idToken, projectId, fetcher);
+  await requireAdmin(user.uid, idToken, env, fetcher);
+
+  const form = await request.formData();
+  return uploadAssetFile(form, "files/assets/", env, fetcher);
+}
+
+async function handleUserUploadLogo(request, env, fetcher) {
+  const projectId = env.FIREBASE_PROJECT_ID || "keyflaw";
+  const idToken = bearerToken(request);
+  const user = await verifyFirebaseIdToken(idToken, projectId, fetcher);
+  const saToken = env.FIREBASE_SERVICE_ACCOUNT
+    ? await getServiceAccessToken(env.FIREBASE_SERVICE_ACCOUNT, fetcher)
+    : idToken;
+  const userDoc = await firestoreGet(projectId, "users/" + user.uid, saToken, fetcher);
+  if (userDoc && userDoc.banned) {
+    throw new HttpError(403, "This account is suspended from uploading.");
+  }
+  const form = await request.formData();
+  const safeUid = String(user.uid || "user").replace(/[^a-zA-Z0-9_-]+/g, "").slice(0, 24);
+  return uploadAssetFile(form, "files/assets/plugins/" + safeUid + "-", env, fetcher);
+}
+
+function cleanHttpUrl(raw) {
+  const val = String(raw || "").trim();
+  if (!val) return "";
+  try {
+    const parsed = new URL(val);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.href.slice(0, 500);
+    }
+  } catch {}
+  return "";
+}
+
+async function listFirestoreCollectionDocs(projectId, colPath, authToken, fetcher) {
+  const res = await fetcher(firestoreDocUrl(projectId, colPath) + "?pageSize=100", {
+    headers: { Authorization: "Bearer " + authToken }
+  });
+  if (res.status === 404) {
+    return [];
+  }
+  if (!res.ok) {
+    throw new HttpError(502, "Could not list Firestore collection " + colPath + ".");
+  }
+  const json = await res.json().catch(() => ({}));
+  return Array.isArray(json.documents) ? json.documents : [];
+}
+
+async function patchCatalogPlugin(projectId, saToken, pluginId, updater, fetcher) {
+  const catalog = await firestoreGet(projectId, "catalog/main", saToken, fetcher);
+  if (!catalog || !Array.isArray(catalog.plugins)) {
+    return;
+  }
+  const nextPlugins = updater(catalog.plugins);
+  const basePath = "projects/" + projectId + "/databases/(default)/documents";
+  const commitUrl = "https://firestore.googleapis.com/v1/projects/" + encodeURIComponent(projectId) + "/databases/(default)/documents:commit";
+  await fetcher(commitUrl, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + saToken,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      writes: [{
+        update: {
+          name: basePath + "/catalog/main",
+          fields: encodeFields({ plugins: nextPlugins })
+        },
+        updateMask: { fieldPaths: ["plugins", "updatedAt"] },
+        updateTransforms: [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }]
+      }]
+    })
+  });
+}
+
+async function handlePluginManage(request, env, fetcher) {
+  if (!env.FIREBASE_SERVICE_ACCOUNT) {
+    throw new HttpError(500, "Server configuration missing FIREBASE_SERVICE_ACCOUNT.");
+  }
+  const projectId = env.FIREBASE_PROJECT_ID || "keyflaw";
+  const idToken = bearerToken(request);
+  const user = await verifyFirebaseIdToken(idToken, projectId, fetcher);
+  const saToken = await getServiceAccessToken(env.FIREBASE_SERVICE_ACCOUNT, fetcher);
+
+  const userDoc = await firestoreGet(projectId, "users/" + user.uid, saToken, fetcher);
+  if (userDoc && userDoc.banned) {
+    throw new HttpError(403, "This account is suspended.");
+  }
+
+  const body = await request.json().catch(() => null);
+  const pluginId = String((body && body.pluginId) || "").trim();
+  const action = String((body && body.action) || "").trim();
+  if (!PLUGIN_ID_RE.test(pluginId)) {
+    throw new HttpError(400, "Invalid pluginId.");
+  }
+  if (action !== "edit" && action !== "delete") {
+    throw new HttpError(400, "Invalid action.");
+  }
+
+  const plugin = await firestoreGet(projectId, "plugins/" + pluginId, saToken, fetcher);
+  if (!plugin) {
+    throw new HttpError(404, "Plugin not found.");
+  }
+  if (plugin.uploaderUid !== user.uid) {
+    throw new HttpError(403, "Only the creator who posted this plugin can manage it.");
+  }
+
+  const basePath = "projects/" + projectId + "/databases/(default)/documents";
+  const commitUrl = "https://firestore.googleapis.com/v1/projects/" + encodeURIComponent(projectId) + "/databases/(default)/documents:commit";
+
+  if (action === "edit") {
+    const nextName = String(body.name || "").trim().slice(0, 100);
+    if (!nextName) {
+      throw new HttpError(400, "Plugin name is required.");
+    }
+    const nextDesc = String(body.description || "").trim().slice(0, 2000);
+    const rawTags = Array.isArray(body.tags) ? body.tags : [];
+    const seen = new Set();
+    const nextTags = [];
+    for (const raw of rawTags) {
+      const tag = String(raw || "").trim().toLowerCase().replace(/\s+/g, "-").slice(0, 32);
+      if (tag && !seen.has(tag) && nextTags.length < 10) {
+        seen.add(tag);
+        nextTags.push(tag);
+      }
+    }
+    const nextShot = cleanHttpUrl(body.screenshotURL);
+    const writes = [
+      {
+        update: {
+          name: basePath + "/plugins/" + pluginId,
+          fields: encodeFields({
+            name: nextName,
+            description: nextDesc,
+            tags: nextTags,
+            screenshotURL: nextShot
+          })
+        },
+        updateMask: { fieldPaths: ["name", "description", "tags", "screenshotURL"] }
+      },
+      {
+        update: {
+          name: basePath + "/auditLogs/" + crypto.randomUUID(),
+          fields: encodeFields({
+            actorUid: user.uid,
+            actorName: user.name || user.email || "Creator",
+            action: "edit",
+            targetType: "plugin",
+            targetId: pluginId,
+            details: "Creator updated listing " + nextName,
+            at: null
+          })
+        },
+        currentDocument: { exists: false },
+        updateTransforms: [{ fieldPath: "at", setToServerValue: "REQUEST_TIME" }]
+      }
+    ];
+
+    const res = await fetcher(commitUrl, {
+      method: "POST",
+      headers: { Authorization: "Bearer " + saToken, "Content-Type": "application/json" },
+      body: JSON.stringify({ writes })
+    });
+    if (!res.ok) {
+      throw new HttpError(502, "Failed to save plugin changes.");
+    }
+
+    if (plugin.status === "approved") {
+      await patchCatalogPlugin(projectId, saToken, pluginId, function (list) {
+        return list.map((item) => item && item.id === pluginId
+          ? { ...item, name: nextName, description: nextDesc, tags: nextTags, screenshotURL: nextShot }
+          : item);
+      }, fetcher);
+    }
+    return { status: 200, body: { ok: true, action: "edit", pluginId } };
+  }
+
+  // Delete creator's plugin: remove package binaries from GitHub + delete plugin/versions/pending marker
+  const versionDocs = await listFirestoreCollectionDocs(projectId, "plugins/" + pluginId + "/versions", saToken, fetcher);
+  const pathsToDelete = new Set();
+  if (plugin.fileRepoPath && /^files\/(kfpack|kfplug)\/[a-zA-Z0-9._-]+$/.test(plugin.fileRepoPath)) {
+    pathsToDelete.add(plugin.fileRepoPath);
+  }
+  for (const vDoc of versionDocs) {
+    const vData = decodeFirestoreDoc(vDoc);
+    if (vData.fileRepoPath && /^files\/(kfpack|kfplug)\/[a-zA-Z0-9._-]+$/.test(vData.fileRepoPath)) {
+      pathsToDelete.add(vData.fileRepoPath);
+    }
+  }
+  for (const repoPath of pathsToDelete) {
+    await deleteFileFromGitHub(env, repoPath, "Creator deleted plugin: " + pluginId, fetcher);
+  }
+
+  const pendingDoc = await firestoreGet(projectId, "pendingUploads/" + user.uid, saToken, fetcher);
+  const writes = [
+    { delete: basePath + "/plugins/" + pluginId },
+    ...versionDocs.map((vDoc) => ({ delete: vDoc.name })),
+    {
+      update: {
+        name: basePath + "/auditLogs/" + crypto.randomUUID(),
+        fields: encodeFields({
+          actorUid: user.uid,
+          actorName: user.name || user.email || "Creator",
+          action: "delete",
+          targetType: "plugin",
+          targetId: pluginId,
+          details: "Creator deleted plugin " + (plugin.name || pluginId),
+          at: null
+        })
+      },
+      currentDocument: { exists: false },
+      updateTransforms: [{ fieldPath: "at", setToServerValue: "REQUEST_TIME" }]
+    }
+  ];
+  if (pendingDoc && pendingDoc.pluginId === pluginId) {
+    writes.push({ delete: basePath + "/pendingUploads/" + user.uid });
+  }
+
+  const delRes = await fetcher(commitUrl, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + saToken, "Content-Type": "application/json" },
+    body: JSON.stringify({ writes })
+  });
+  if (!delRes.ok) {
+    throw new HttpError(502, "Failed to delete plugin from Firestore.");
+  }
+
+  if (plugin.status === "approved") {
+    await patchCatalogPlugin(projectId, saToken, pluginId, function (list) {
+      return list.filter((item) => item && item.id !== pluginId);
+    }, fetcher);
+  }
+  return { status: 200, body: { ok: true, action: "delete", pluginId } };
 }
 
 async function handleAdminRelease(request, env, fetcher) {
@@ -867,6 +1100,16 @@ export async function handleRequest(request, env = {}, deps = {}) {
 
     if (request.method === "POST" && pathname === "/admin/release") {
       const res = await handleAdminRelease(request, env, fetcher);
+      return jsonResponse(res.status, res.body, cors);
+    }
+
+    if (request.method === "POST" && pathname === "/upload-logo") {
+      const res = await handleUserUploadLogo(request, env, fetcher);
+      return jsonResponse(res.status, res.body, cors);
+    }
+
+    if (request.method === "POST" && pathname === "/plugin/manage") {
+      const res = await handlePluginManage(request, env, fetcher);
       return jsonResponse(res.status, res.body, cors);
     }
 
