@@ -684,12 +684,66 @@
     tagsField.appendChild(tagsInput);
     editGrid.appendChild(tagsField);
 
-    var shotField = el("label", "field");
-    shotField.appendChild(el("span", null, "Screenshot URL"));
-    var shotInput = el("input", "input");
-    shotInput.value = plugin.screenshotURL || "";
-    shotField.appendChild(shotInput);
-    editGrid.appendChild(shotField);
+    var logoField = el("div", "field upload-field-wide");
+    logoField.appendChild(el("span", null, "Plugin logo / image (.png or .jpg)"));
+    var logoPicker = el("div", "plugin-logo-picker");
+    var logoThumb = el("img", "published-app-thumb");
+    logoThumb.alt = "";
+    var keepLogoUrl = plugin.screenshotURL || "";
+    var logoObjectUrl = "";
+    if (keepLogoUrl) {
+      logoThumb.src = keepLogoUrl;
+    } else {
+      logoThumb.hidden = true;
+    }
+    var logoFileInput = el("input", "input");
+    logoFileInput.type = "file";
+    logoFileInput.accept = ".png,.jpg,.jpeg";
+    var removeLogoBtn = el("button", "btn btn-ghost btn-small", "Remove logo");
+    removeLogoBtn.type = "button";
+    removeLogoBtn.hidden = !keepLogoUrl;
+
+    logoFileInput.addEventListener("change", function () {
+      var imgFile = logoFileInput.files && logoFileInput.files[0];
+      if (!imgFile) {
+        return;
+      }
+      if (!/\.(png|jpe?g)$/i.test(imgFile.name || "")) {
+        logoFileInput.value = "";
+        setStatus("Plugin image must be a .png or .jpg file.", "error");
+        return;
+      }
+      if (imgFile.size > 2 * 1024 * 1024) {
+        logoFileInput.value = "";
+        setStatus("Plugin image must be 2 MB or smaller.", "error");
+        return;
+      }
+      if (logoObjectUrl) {
+        try { URL.revokeObjectURL(logoObjectUrl); } catch (e) {}
+      }
+      logoObjectUrl = URL.createObjectURL(imgFile);
+      logoThumb.src = logoObjectUrl;
+      logoThumb.hidden = false;
+      removeLogoBtn.hidden = false;
+    });
+
+    removeLogoBtn.addEventListener("click", function () {
+      logoFileInput.value = "";
+      if (logoObjectUrl) {
+        try { URL.revokeObjectURL(logoObjectUrl); } catch (e) {}
+        logoObjectUrl = "";
+      }
+      keepLogoUrl = "";
+      logoThumb.hidden = true;
+      logoThumb.removeAttribute("src");
+      removeLogoBtn.hidden = true;
+    });
+
+    logoPicker.appendChild(logoThumb);
+    logoPicker.appendChild(logoFileInput);
+    logoPicker.appendChild(removeLogoBtn);
+    logoField.appendChild(logoPicker);
+    editGrid.appendChild(logoField);
 
     var descField = el("label", "field upload-field-wide");
     descField.appendChild(el("span", null, "Description"));
@@ -708,18 +762,31 @@
     rejectField.appendChild(rejectInput);
     body.appendChild(rejectField);
 
-    function editedFields() {
-      var rawShot = shotInput.value.trim();
-      if (rawShot && !safeUrl(rawShot)) {
-        throw new Error("Screenshot URL must start with http:// or https://.");
+    function resolveEditedFields() {
+      var imgFile = logoFileInput.files && logoFileInput.files[0];
+      var logoPromise;
+      if (imgFile) {
+        setLoadingModal(true, "Uploading plugin image...", "Uploading " + imgFile.name + "...", 25);
+        var fd = new FormData();
+        fd.append("file", imgFile);
+        fd.append("name", slugify(plugin.id || nameInput.value || "plugin-logo"));
+        logoPromise = workerUploadWithProgress("/admin/upload-asset", fd, function (pct) {
+          setLoadingModal(true, "Uploading plugin image...", "Uploading (" + pct + "%)", Math.max(15, pct));
+        }).then(function (res) {
+          return res && res.url ? safeUrl(res.url) : "";
+        });
+      } else {
+        logoPromise = Promise.resolve(keepLogoUrl ? safeUrl(keepLogoUrl) : "");
       }
-      return {
-        name: nameInput.value.trim() || plugin.name,
-        author: authorInput.value.trim() || plugin.author,
-        tags: parseTags(tagsInput.value),
-        screenshotURL: rawShot ? safeUrl(rawShot) : "",
-        description: descInput.value.trim().slice(0, 2000)
-      };
+      return logoPromise.then(function (resolvedUrl) {
+        return {
+          name: nameInput.value.trim() || plugin.name,
+          author: authorInput.value.trim() || plugin.author,
+          tags: parseTags(tagsInput.value),
+          screenshotURL: resolvedUrl,
+          description: descInput.value.trim().slice(0, 2000)
+        };
+      });
     }
 
     var actions = el("div", "plugin-actions");
@@ -728,19 +795,21 @@
       acceptBtn.type = "button";
       acceptBtn.addEventListener("click", function () {
         runAction("Approving " + plugin.id, function () {
-          var updates = Object.assign(editedFields(), {
-            status: "approved",
-            rejectReason: "",
-            reviewedAt: firebase.firestore.FieldValue.serverTimestamp()
-          });
-          var batch = db.batch();
-          batch.update(db.collection("plugins").doc(plugin.id), updates);
-          if (plugin.uploaderUid) {
-            batch.delete(db.collection("pendingUploads").doc(plugin.uploaderUid));
-          }
-          addAuditEntry(batch, "approve", "plugin", plugin.id, "Approved v" + (plugin.version || "1.0.0"));
-          return batch.commit().then(rebuildCatalog).then(function () {
-            setStatus("Approved " + updates.name + " and updated catalog.", "success");
+          return resolveEditedFields().then(function (updates) {
+            var fullUpdates = Object.assign({}, updates, {
+              status: "approved",
+              rejectReason: "",
+              reviewedAt: firebase.firestore.FieldValue.serverTimestamp()
+            });
+            var batch = db.batch();
+            batch.update(db.collection("plugins").doc(plugin.id), fullUpdates);
+            if (plugin.uploaderUid) {
+              batch.delete(db.collection("pendingUploads").doc(plugin.uploaderUid));
+            }
+            addAuditEntry(batch, "approve", "plugin", plugin.id, "Approved v" + (plugin.version || "1.0.0"));
+            return batch.commit().then(rebuildCatalog).then(function () {
+              setStatus("Approved " + fullUpdates.name + " and updated catalog.", "success");
+            });
           });
         });
       });
@@ -751,12 +820,13 @@
     saveBtn.type = "button";
     saveBtn.addEventListener("click", function () {
       runAction("Saving " + plugin.id, function () {
-        var updates = editedFields();
-        var batch = db.batch();
-        batch.update(db.collection("plugins").doc(plugin.id), updates);
-        addAuditEntry(batch, "edit", "plugin", plugin.id, "Updated listing metadata");
-        return batch.commit().then(rebuildCatalog).then(function () {
-          setStatus("Saved metadata for " + updates.name + ".", "success");
+        return resolveEditedFields().then(function (updates) {
+          var batch = db.batch();
+          batch.update(db.collection("plugins").doc(plugin.id), updates);
+          addAuditEntry(batch, "edit", "plugin", plugin.id, "Updated listing metadata");
+          return batch.commit().then(rebuildCatalog).then(function () {
+            setStatus("Saved metadata for " + updates.name + ".", "success");
+          });
         });
       });
     });

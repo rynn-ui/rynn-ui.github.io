@@ -517,6 +517,7 @@ class CDP {
       return headings.some(t => t.startsWith(".kfpack Review Queue")) && headings.some(t => t.startsWith(".kfplug Review Queue"));
     })()`);
     assert(reviewQueueCheck, "Review queue must have .kfpack and .kfplug sections");
+    assert.equal(await cdp.eval(`document.body.innerText.includes("Screenshot URL")`), false, "Screenshot URL field must not exist in Admin Console");
     await cdp.eval(`Array.from(document.querySelectorAll("button")).find(b => b.textContent === "Accept").click()`);
     await waitFor(`document.querySelector("[data-admin-status]").textContent.includes("Approved")`, "admin approve");
 
@@ -579,7 +580,7 @@ class CDP {
     await cdp.eval(`document.querySelector("[data-theme-toggle]").click()`);
     assert.equal(await cdp.eval(`document.documentElement.getAttribute("data-theme")`), "dark");
     await cdp.eval(`document.querySelector('a.nav-link[href="admin.html"]').click()`);
-    await waitFor(`location.pathname.endsWith("/admin.html") && document.body.getAttribute("data-page") === "admin"`, "admin nav redirect");
+    await waitFor(`location.pathname.endsWith("/admin.html") && Boolean(document.body) && document.body.getAttribute("data-page") === "admin"`, "admin nav redirect");
 
     // 4. Plugins page (plugins.html) shows approved plugin & featured hero + no tag-filter buttons + dark persisted
     await go("/plugins.html", `document.querySelectorAll(".plugin-card").length === 1`);
