@@ -69,7 +69,7 @@
 
     if (!slot.childElementCount) {
       slot.innerHTML =
-        '<button class="auth-signin" type="button" data-auth-signin aria-label="Sign in with Google" disabled>' +
+        '<button class="auth-signin" type="button" data-auth-signin data-auth-signed-out aria-label="Sign in with Google" disabled>' +
           ICONS.person +
           '<span class="auth-label">Sign in</span>' +
         "</button>" +
@@ -139,6 +139,7 @@
     });
 
     document.querySelectorAll("[data-auth-signin]").forEach(function (button) {
+      button.hidden = !signedOut;
       button.disabled = !state.ready || state.busy;
       button.setAttribute("aria-busy", state.busy ? "true" : "false");
     });

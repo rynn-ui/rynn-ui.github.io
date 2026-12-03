@@ -20,7 +20,6 @@
     { id: "reviews", label: "Reviews" },
     { id: "featured", label: "Featured" },
     { id: "users", label: "Users" },
-    { id: "activity", label: "Activity" },
     { id: "publish", label: "Publish App" },
     { id: "published", label: "Published Apps" },
     { id: "admins", label: "Admins", ownerOnly: true }
@@ -1330,72 +1329,6 @@
     });
   }
 
-  function renderActivityTab(host) {
-    var totalDownloads = state.plugins.reduce(function (s, p) {
-      return s + (Number(p.downloadCount) || 0);
-    }, 0) + state.apps.reduce(function (s, a) {
-      return s + (Number(a.downloadCount) || 0);
-    }, 0);
-    var approvedCount = state.plugins.filter(function (p) {
-      return p.status === "approved";
-    }).length;
-    var bannedCount = state.users.filter(function (u) {
-      return Boolean(u.banned);
-    }).length;
-
-    var stats = el("div", "grid-3");
-    [
-      ["Approved plugins", formatNumber(approvedCount)],
-      ["Total downloads", formatNumber(totalDownloads)],
-      ["Users / Banned", formatNumber(state.users.length) + " / " + formatNumber(bannedCount)]
-    ].forEach(function (pair) {
-      var s = el("div", "card panel");
-      s.appendChild(el("span", "hint", pair[0]));
-      s.appendChild(el("h3", null, pair[1]));
-      stats.appendChild(s);
-    });
-    host.appendChild(stats);
-
-    var head = el("div", "admin-subhead");
-    head.appendChild(el("h2", null, "Audit log (" + state.auditLogs.length + ")"));
-    var filter = el("select", "select admin-inline-select");
-    ["all", "login", "upload", "approve", "reject", "edit", "delete", "feature", "ban", "unban", "release"].forEach(function (act) {
-      var o = el("option", null, act);
-      o.value = act;
-      o.selected = state.auditFilter === act;
-      filter.appendChild(o);
-    });
-    filter.addEventListener("change", function () {
-      state.auditFilter = filter.value;
-      renderWorkspace();
-    });
-    head.appendChild(filter);
-    host.appendChild(head);
-
-    var rows = state.auditLogs.filter(function (l) {
-      return state.auditFilter === "all" || l.action === state.auditFilter;
-    });
-    if (!rows.length) {
-      host.appendChild(el("div", "card panel", "No matching audit events."));
-      return;
-    }
-
-    rows.forEach(function (entry) {
-      var card = el("div", "card panel audit-row");
-      var chips = el("div", "plugin-chips");
-      chips.appendChild(el("span", "chip chip-small", entry.action || "action"));
-      if (entry.targetType) {
-        chips.appendChild(el("span", "chip chip-small", entry.targetType + ": " + (entry.targetId || "")));
-      }
-      card.appendChild(chips);
-      if (entry.details) {
-        card.appendChild(el("p", null, entry.details));
-      }
-      card.appendChild(el("p", "hint", (entry.actorName || entry.actorUid || "system") + (entry.at ? " | " + formatDate(entry.at) : "")));
-      host.appendChild(card);
-    });
-  }
-
   function createPencilSvg() {
     var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", "0 0 24 24");
@@ -2564,8 +2497,6 @@
       renderFeaturedTab(body);
     } else if (state.activeTab === "users") {
       renderUsersTab(body);
-    } else if (state.activeTab === "activity") {
-      renderActivityTab(body);
     } else if (state.activeTab === "publish") {
       renderPublishAppTab(body);
     } else if (state.activeTab === "published") {

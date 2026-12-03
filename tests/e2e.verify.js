@@ -510,7 +510,8 @@ class CDP {
 
     // 2. Owner accepts EMP, verifies .kfpack/.kfplug dividers, pins featured, and uses Publish App + Published Apps
     backend.setUser("admin1");
-    await go("/admin.html", `!document.querySelector("[data-admin-workspace]").hidden && document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 9 && document.querySelectorAll(".admin-divider-head h2").length >= 2`);
+    await go("/admin.html", `!document.querySelector("[data-admin-workspace]").hidden && document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 8 && document.querySelectorAll(".admin-divider-head h2").length >= 2`);
+    assert.equal(await cdp.eval(`Array.from(document.querySelectorAll("[data-admin-tabs] .filter-tab")).some(b => b.textContent === "Activity")`), false, "Activity tab must be removed");
     const reviewQueueCheck = await cdp.eval(`(() => {
       const headings = Array.from(document.querySelectorAll(".admin-divider-head h2")).map(h => h.textContent);
       return headings.some(t => t.startsWith(".kfpack Review Queue")) && headings.some(t => t.startsWith(".kfplug Review Queue"));
@@ -573,6 +574,7 @@ class CDP {
     // 3. App Store (index.html) shows Play Store card + featured app, dark theme persists, Admin Console tab visible only to admins
     await go("/index.html", `document.querySelectorAll(".app-card").length === 1 && !document.querySelector('a.nav-link[href="admin.html"]').hidden`);
     assert.equal(await cdp.eval(`Boolean(document.querySelector("#plugins"))`), false);
+    assert.equal(await cdp.eval(`document.querySelector(".auth-signin").hidden && getComputedStyle(document.querySelector(".auth-signin")).display === "none"`), true, "Sign in button must be hidden when signed in");
     assert.notEqual(await cdp.eval(`getComputedStyle(document.querySelector('a.nav-link[href="admin.html"]')).display`), "none");
     await cdp.eval(`document.querySelector("[data-theme-toggle]").click()`);
     assert.equal(await cdp.eval(`document.documentElement.getAttribute("data-theme")`), "dark");
@@ -678,7 +680,7 @@ class CDP {
     })()`);
     await waitFor(`document.querySelector("[data-admin-status]").textContent.includes("is now an admin.")`, "owner grant admin");
     backend.setUser("user1");
-    await go("/admin.html", `!document.querySelector("[data-admin-workspace]").hidden && document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 8 && Array.from(document.querySelectorAll("button")).some(b => b.textContent === "Reject")`);
+    await go("/admin.html", `!document.querySelector("[data-admin-workspace]").hidden && document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 7 && Array.from(document.querySelectorAll("button")).some(b => b.textContent === "Reject")`);
     await cdp.eval(`(() => {
       const card = Array.from(document.querySelectorAll(".admin-item")).find(c => /aether_cc|Aether CC/i.test(c.textContent));
       Array.from(card.querySelectorAll("button")).find(b => b.textContent === "Reject").click();
@@ -692,7 +694,7 @@ class CDP {
     })()`);
     await waitFor(`document.querySelector("[data-admin-status]").textContent.includes("Rejected aether_cc")`, "admin reject with reason");
     backend.setUser("admin1");
-    await go("/admin.html", `document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 9 && document.querySelectorAll(".admin-divider-head h2").length >= 2`);
+    await go("/admin.html", `document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 8 && document.querySelectorAll(".admin-divider-head h2").length >= 2`);
     await cdp.eval(`Array.from(document.querySelectorAll("[data-admin-tabs] .filter-tab")).find(b => b.textContent === "Admins").click()`);
     await waitFor(`document.body.innerText.includes("Admin team (")`, "admins tab reload");
     assert.ok(await cdp.eval(`document.body.innerText.includes("Email: rynn@example.com") && document.body.innerText.includes("Email: alice@example.com")`), "Admin emails must appear in Admin team section");
@@ -727,7 +729,7 @@ class CDP {
 
     // 8. Ban flow: admin bans user1 -> upload.html blocks user1
     backend.setUser("admin1");
-    await go("/admin.html", `document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 9 && document.querySelectorAll(".admin-divider-head h2").length >= 2`);
+    await go("/admin.html", `document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 8 && document.querySelectorAll(".admin-divider-head h2").length >= 2`);
     await cdp.eval(`document.querySelectorAll("[data-admin-tabs] .filter-tab")[4].click()`);
     await waitFor(`document.querySelectorAll(".admin-item").length > 0 && document.body.innerText.includes("Alice Creator")`, "users tab loaded");
     await cdp.eval(`(() => {
