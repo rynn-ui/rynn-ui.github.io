@@ -291,6 +291,35 @@
     return false;
   }
 
+  function renderLoadingSkeletons() {
+    if (view === "catalog") {
+      renderSkeletonGrid("[data-plugin-grid]", 3, "[data-catalog-empty]");
+    } else if (view === "apps") {
+      renderSkeletonGrid("[data-app-grid]", 2, "[data-apps-empty]");
+    }
+  }
+
+  function renderSkeletonGrid(gridSelector, count, emptySelector) {
+    var grid = document.querySelector(gridSelector);
+    if (!grid) {
+      return;
+    }
+    clear(grid);
+    for (var i = 0; i < count; i += 1) {
+      var card = node("div", "card skeleton-card");
+      card.setAttribute("aria-hidden", "true");
+      card.appendChild(node("div", "skeleton skeleton-avatar"));
+      card.appendChild(node("div", "skeleton skeleton-title"));
+      card.appendChild(node("div", "skeleton skeleton-text"));
+      card.appendChild(node("div", "skeleton skeleton-text skeleton-short"));
+      grid.appendChild(card);
+    }
+    var empty = document.querySelector(emptySelector);
+    if (empty) {
+      empty.hidden = true;
+    }
+  }
+
   function loadCatalog() {
     var cached = readCache();
     var reloading = isReloadNavigation();
@@ -306,6 +335,8 @@
       if (!reloading && Date.now() - cached.at < CACHE_TTL) {
         return Promise.resolve();
       }
+    } else {
+      renderLoadingSkeletons();
     }
     if (!db) {
       if (!cached) {
@@ -541,8 +572,10 @@
 
     var plugins = sortedPlugins(state.plugins.filter(matches));
     clear(grid);
-    plugins.forEach(function (plugin) {
-      grid.appendChild(pluginCard(plugin));
+    plugins.forEach(function (plugin, index) {
+      var card = pluginCard(plugin);
+      card.style.animation = "kf-fade-up var(--dur-entrance) var(--ease-entrance) " + (Math.min(index, 8) * 0.05) + "s both";
+      grid.appendChild(card);
     });
 
     if (count) {
@@ -578,6 +611,10 @@
 
   function showAppsError() {
     showEmptyState("[data-apps-empty]", "Apps are unavailable", "The app list could not load right now. Check your connection and try again.", "Offline");
+    var grid = document.querySelector("[data-app-grid]");
+    if (grid) {
+      clear(grid);
+    }
   }
 
   function showEmptyState(selector, title, copy, chipText) {
@@ -798,8 +835,10 @@
       return;
     }
     clear(grid);
-    state.apps.forEach(function (appItem) {
-      grid.appendChild(appCard(appItem));
+    state.apps.forEach(function (appItem, index) {
+      var card = appCard(appItem);
+      card.style.animation = "kf-fade-up var(--dur-entrance) var(--ease-entrance) " + (Math.min(index, 8) * 0.05) + "s both";
+      grid.appendChild(card);
     });
     if (empty) {
       empty.hidden = state.apps.length > 0 || !state.loaded;
