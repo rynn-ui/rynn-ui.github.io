@@ -1176,38 +1176,51 @@
 
     var idInput = makeInput("App ID", "keyflaw", "");
     var nameInput = makeInput("App name", "Keyflaw", "");
-    var iconInput = makeInput("Icon URL (optional)", "https://example.com/icon.png", "");
     var orderInput = makeInput("Featured order", "1", "0");
     orderInput.type = "number";
+    var uploadedIconURL = "";
+    var iconUploadPromise = null;
 
-    var iconUploadField = el("label", "field upload-field-wide");
-    iconUploadField.appendChild(el("span", null, "Or upload icon (.png, .webp, .jpg)"));
+    var iconUploadField = el("label", "field");
+    iconUploadField.appendChild(el("span", null, "App icon (.png or .jpg)"));
     var iconFileInput = el("input", "input");
     iconFileInput.type = "file";
-    iconFileInput.accept = ".png,.webp,.jpg,.jpeg";
+    iconFileInput.accept = ".png,.jpg,.jpeg";
+    var iconHint = el("span", "hint", "Optional. PNG or JPG up to 2 MB.");
     iconFileInput.addEventListener("change", function () {
       var file = iconFileInput.files && iconFileInput.files[0];
       if (!file) {
         return;
       }
+      if (!/\.(png|jpe?g)$/i.test(file.name || "")) {
+        iconFileInput.value = "";
+        setStatus("Only .png or .jpg images are allowed.", "error");
+        return;
+      }
       var assetName = slugify(idInput.value || nameInput.value || "app-icon");
+      iconHint.textContent = "Uploading " + file.name + "...";
       setStatus("Uploading icon...", "");
       var formData = new FormData();
       formData.append("file", file);
       formData.append("name", assetName);
-      workerFetch("/admin/upload-asset", {
+      iconUploadPromise = workerFetch("/admin/upload-asset", {
         method: "POST",
         body: formData
       }).then(function (res) {
         if (res && res.url) {
-          iconInput.value = res.url;
+          uploadedIconURL = res.url;
+          iconHint.textContent = "Uploaded: " + file.name;
         }
-        setStatus("Icon uploaded and URL filled in. Click Save app to apply.", "success");
+        setStatus("Icon uploaded. Click Save app to apply.", "success");
       }).catch(function (error) {
+        iconHint.textContent = "Upload failed. Try again.";
         setStatus(error && error.message ? error.message : "Icon upload failed.", "error");
+      }).finally(function () {
+        iconUploadPromise = null;
       });
     });
     iconUploadField.appendChild(iconFileInput);
+    iconUploadField.appendChild(iconHint);
     fields.appendChild(iconUploadField);
 
     var descField = el("label", "field upload-field-wide");
@@ -1233,31 +1246,29 @@
       event.preventDefault();
       var appId = slugify(idInput.value || nameInput.value);
       var appName = nameInput.value.trim();
-      var iconURL = iconInput.value.trim();
       if (!appName) {
         setStatus("App name is required.", "error");
         return;
       }
-      if (iconURL && !safeUrl(iconURL)) {
-        setStatus("Icon URL must start with http:// or https://.", "error");
-        return;
-      }
       runAction("Saving app " + appId, function () {
-        var existing = state.apps.filter(function (a) {
-          return a.id === appId;
-        })[0];
-        var batch = db.batch();
-        batch.set(db.collection("apps").doc(appId), {
-          name: appName,
-          iconURL: iconURL ? safeUrl(iconURL) : "",
-          description: descInput.value.trim(),
-          featured: pinInput.checked,
-          featuredOrder: parseInt(orderInput.value, 10) || 0,
-          downloadCount: existing ? Number(existing.downloadCount) || 0 : 0
-        }, { merge: true });
-        addAuditEntry(batch, "edit", "app", appId, "Saved app listing " + appName);
-        return batch.commit().then(rebuildCatalog).then(function () {
-          setStatus("Saved app " + appName + ".", "success");
+        return Promise.resolve(iconUploadPromise).then(function () {
+          var existing = state.apps.filter(function (a) {
+            return a.id === appId;
+          })[0];
+          var finalIcon = uploadedIconURL || (existing && existing.iconURL) || "";
+          var batch = db.batch();
+          batch.set(db.collection("apps").doc(appId), {
+            name: appName,
+            iconURL: finalIcon ? safeUrl(finalIcon) : "",
+            description: descInput.value.trim(),
+            featured: pinInput.checked,
+            featuredOrder: parseInt(orderInput.value, 10) || 0,
+            downloadCount: existing ? Number(existing.downloadCount) || 0 : 0
+          }, { merge: true });
+          addAuditEntry(batch, "edit", "app", appId, "Saved app listing " + appName);
+          return batch.commit().then(rebuildCatalog).then(function () {
+            setStatus("Saved app " + appName + ".", "success");
+          });
         });
       });
     });
@@ -1278,7 +1289,9 @@
       editBtn.addEventListener("click", function () {
         idInput.value = appItem.id;
         nameInput.value = appItem.name || "";
-        iconInput.value = appItem.iconURL || "";
+        uploadedIconURL = appItem.iconURL || "";
+        iconFileInput.value = "";
+        iconHint.textContent = uploadedIconURL ? "Current icon loaded. Choose a file to replace it." : "Optional. PNG or JPG up to 2 MB.";
         orderInput.value = String(appItem.featuredOrder || 0);
         descInput.value = appItem.description || "";
         pinInput.checked = Boolean(appItem.featured);

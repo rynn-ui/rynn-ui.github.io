@@ -802,9 +802,9 @@ async function handleAdminUploadAsset(request, env, fetcher) {
   if (!file || typeof file.arrayBuffer !== "function") {
     throw new HttpError(400, "Image file is required.");
   }
-  const match = /\.(png|webp|jpe?g)$/i.exec(String(file.name || ""));
+  const match = /\.(png|jpe?g)$/i.exec(String(file.name || ""));
   if (!match) {
-    throw new HttpError(400, "Only .png, .webp, or .jpg images are allowed.");
+    throw new HttpError(400, "Only .png or .jpg images are allowed.");
   }
   if (file.size <= 0 || file.size > 2 * 1024 * 1024) {
     throw new HttpError(400, "Image must be 2 MB or smaller.");
