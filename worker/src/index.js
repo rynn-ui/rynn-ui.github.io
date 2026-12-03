@@ -463,6 +463,48 @@ async function commitFileToGitHub(env, repoPath, bytes, message, fetcher) {
   return data && data.content ? data.content.sha : "";
 }
 
+async function upsertFileToGitHub(env, repoPath, bytes, message, fetcher) {
+  if (!env.GITHUB_TOKEN) {
+    throw new HttpError(500, "Server configuration missing GITHUB_TOKEN.");
+  }
+  const owner = env.GITHUB_OWNER || "rynn-ui";
+  const repo = env.GITHUB_REPO || "rynn-ui.github.io";
+  const branch = env.GITHUB_BRANCH || "main";
+  const encodedPath = repoPath.split("/").map(encodeURIComponent).join("/");
+  const url = "https://api.github.com/repos/" + owner + "/" + repo + "/contents/" + encodedPath;
+
+  let sha;
+  const headRes = await fetcher(url + "?ref=" + encodeURIComponent(branch), {
+    headers: githubHeaders(env.GITHUB_TOKEN)
+  });
+  if (headRes.ok) {
+    const info = await headRes.json().catch(() => null);
+    sha = info && info.sha;
+  }
+
+  const res = await fetcher(url, {
+    method: "PUT",
+    headers: {
+      ...githubHeaders(env.GITHUB_TOKEN),
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      message: message,
+      content: bytesToBase64(bytes),
+      branch: branch,
+      ...(sha ? { sha } : {})
+    })
+  });
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new HttpError(502, errBody.message || "GitHub asset upload failed (HTTP " + res.status + ").");
+  }
+  return {
+    path: repoPath,
+    url: "https://raw.githubusercontent.com/" + owner + "/" + repo + "/" + branch + "/" + encodedPath
+  };
+}
+
 async function deleteFileFromGitHub(env, repoPath, message, fetcher) {
   if (!env.GITHUB_TOKEN) {
     throw new HttpError(500, "Server configuration missing GITHUB_TOKEN.");
@@ -749,6 +791,33 @@ async function handleAdminDeleteFile(request, env, fetcher) {
   return { status: 200, body: result };
 }
 
+async function handleAdminUploadAsset(request, env, fetcher) {
+  const projectId = env.FIREBASE_PROJECT_ID || "keyflaw";
+  const idToken = bearerToken(request);
+  const user = await verifyFirebaseIdToken(idToken, projectId, fetcher);
+  await requireAdmin(user.uid, idToken, env, fetcher);
+
+  const form = await request.formData();
+  const file = form.get("file");
+  if (!file || typeof file.arrayBuffer !== "function") {
+    throw new HttpError(400, "Image file is required.");
+  }
+  const match = /\.(png|webp|jpe?g)$/i.exec(String(file.name || ""));
+  if (!match) {
+    throw new HttpError(400, "Only .png, .webp, or .jpg images are allowed.");
+  }
+  if (file.size <= 0 || file.size > 2 * 1024 * 1024) {
+    throw new HttpError(400, "Image must be 2 MB or smaller.");
+  }
+  const ext = match[1].toLowerCase() === "jpeg" ? "jpg" : match[1].toLowerCase();
+  const rawSlug = String(form.get("name") || file.name.replace(/\.[^.]+$/, "")).toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+  const slug = (rawSlug || "asset").slice(0, 64);
+  const repoPath = "files/assets/" + slug + "." + ext;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const uploaded = await upsertFileToGitHub(env, repoPath, bytes, "Upload asset: " + slug + "." + ext, fetcher);
+  return { status: 201, body: { ok: true, path: uploaded.path, url: uploaded.url } };
+}
+
 async function handleAdminRelease(request, env, fetcher) {
   const projectId = env.FIREBASE_PROJECT_ID || "keyflaw";
   const idToken = bearerToken(request);
@@ -798,6 +867,11 @@ export async function handleRequest(request, env = {}, deps = {}) {
 
     if (request.method === "POST" && pathname === "/admin/release") {
       const res = await handleAdminRelease(request, env, fetcher);
+      return jsonResponse(res.status, res.body, cors);
+    }
+
+    if (request.method === "POST" && pathname === "/admin/upload-asset") {
+      const res = await handleAdminUploadAsset(request, env, fetcher);
       return jsonResponse(res.status, res.body, cors);
     }
 

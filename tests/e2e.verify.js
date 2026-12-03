@@ -515,8 +515,11 @@ class CDP {
     // 7. Reject flow: user1 uploads aether_cc.kfpack -> admin rejects -> my-uploads shows rejectReason
     backend.setUser("user1");
     await go("/upload.html", `!document.querySelector("[data-upload-form]").hidden`);
+    const aetherPath = fs.existsSync(path.join(ROOT, "plugins", "aether_cc.kfpack"))
+      ? "/plugins/aether_cc.kfpack"
+      : "/files/kfpack/aether_cc-1.2.0.kfpack";
     await cdp.eval(`(async () => {
-      const buf = await fetch("${baseUrl}/plugins/aether_cc.kfpack").then(r => r.arrayBuffer());
+      const buf = await fetch("${baseUrl}${aetherPath}").then(r => r.arrayBuffer());
       const dt = new DataTransfer();
       dt.items.add(new File([buf], "aether_cc.kfpack"));
       const inp = document.querySelector("[data-upload-file]");

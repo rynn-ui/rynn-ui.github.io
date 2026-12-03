@@ -366,3 +366,22 @@ test("service-account mode resets yesterday quota and commits Firestore atomical
   const userWrite = commitPayload.writes.find((w) => w.update.name.endsWith("/users/alice-uid"));
   assert.equal(userWrite.update.fields.uploadCountToday.integerValue, "1");
 });
+
+test("admin upload-asset uploads png icon for admins", async () => {
+  const token = await signJwt({});
+  const { fetcher } = createMockFetcher({ isAdmin: true, fileMissing: true });
+  const form = new FormData();
+  form.append("name", "keyflaw");
+  form.append("file", new File([new Uint8Array([137, 80, 78, 71])], "icon.png", { type: "image/png" }));
+
+  const res = await handleRequest(new Request("https://worker.test/admin/upload-asset", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token },
+    body: form
+  }), makeEnv(), { fetcher });
+  assert.equal(res.status, 201);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.path, "files/assets/keyflaw.png");
+  assert.ok(body.url.endsWith("/files/assets/keyflaw.png"));
+});

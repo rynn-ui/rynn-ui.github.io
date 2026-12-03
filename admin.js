@@ -1180,6 +1180,36 @@
     var orderInput = makeInput("Featured order", "1", "0");
     orderInput.type = "number";
 
+    var iconUploadField = el("label", "field upload-field-wide");
+    iconUploadField.appendChild(el("span", null, "Or upload icon (.png, .webp, .jpg)"));
+    var iconFileInput = el("input", "input");
+    iconFileInput.type = "file";
+    iconFileInput.accept = ".png,.webp,.jpg,.jpeg";
+    iconFileInput.addEventListener("change", function () {
+      var file = iconFileInput.files && iconFileInput.files[0];
+      if (!file) {
+        return;
+      }
+      var assetName = slugify(idInput.value || nameInput.value || "app-icon");
+      setStatus("Uploading icon...", "");
+      var formData = new FormData();
+      formData.append("file", file);
+      formData.append("name", assetName);
+      workerFetch("/admin/upload-asset", {
+        method: "POST",
+        body: formData
+      }).then(function (res) {
+        if (res && res.url) {
+          iconInput.value = res.url;
+        }
+        setStatus("Icon uploaded and URL filled in. Click Save app to apply.", "success");
+      }).catch(function (error) {
+        setStatus(error && error.message ? error.message : "Icon upload failed.", "error");
+      });
+    });
+    iconUploadField.appendChild(iconFileInput);
+    fields.appendChild(iconUploadField);
+
     var descField = el("label", "field upload-field-wide");
     descField.appendChild(el("span", null, "Description"));
     var descInput = el("textarea", "textarea");
