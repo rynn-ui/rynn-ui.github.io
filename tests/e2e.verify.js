@@ -82,7 +82,7 @@ function makeUpdatedEmpBuffer() {
 
 function createSharedBackend() {
   const store = {
-    "admins/admin1": { active: true },
+    "admins/admin1": { active: true, role: "owner" },
     "users/admin1": { displayName: "Rynn Admin", email: "rynn@example.com", banned: false, uploadCountToday: 0, lastUploadDay: "" },
     "users/user1": { displayName: "Alice Creator", email: "alice@example.com", banned: false, uploadCountToday: 0, lastUploadDay: "" },
     "catalog/main": { plugins: [], apps: [] }
@@ -437,10 +437,15 @@ class CDP {
     await go("/my-uploads.html", `document.querySelectorAll(".upload-item").length === 1`);
     assert.ok(await cdp.eval(`document.querySelector(".upload-item").innerText.includes("pending")`));
 
-    // 2. Admin approves EMP, pins it featured, and creates App + Release
+    // 2. Owner accepts EMP, verifies .kfpack/.kfplug dividers, pins featured, and creates App + Release
     backend.setUser("admin1");
-    await go("/admin.html", `!document.querySelector("[data-admin-workspace]").hidden && document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 7`);
-    await cdp.eval(`Array.from(document.querySelectorAll("button")).find(b => b.textContent === "Approve").click()`);
+    await go("/admin.html", `!document.querySelector("[data-admin-workspace]").hidden && document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 8 && document.querySelectorAll(".admin-divider-head h2").length >= 2`);
+    const reviewQueueCheck = await cdp.eval(`(() => {
+      const headings = Array.from(document.querySelectorAll(".admin-divider-head h2")).map(h => h.textContent);
+      return headings.some(t => t.startsWith(".kfpack Review Queue")) && headings.some(t => t.startsWith(".kfplug Review Queue"));
+    })()`);
+    assert(reviewQueueCheck, "Review queue must have .kfpack and .kfplug sections");
+    await cdp.eval(`Array.from(document.querySelectorAll("button")).find(b => b.textContent === "Accept").click()`);
     await waitFor(`document.querySelector("[data-admin-status]").textContent.includes("Approved")`, "admin approve");
 
     // Pin featured
@@ -532,12 +537,70 @@ class CDP {
 
     backend.setUser("admin1");
     await go("/admin.html", `Array.from(document.querySelectorAll("button")).some(b => b.textContent === "Reject")`);
+    // Owner can reject without typing a reason
     await cdp.eval(`(() => {
-      const card = document.querySelector(".admin-item");
-      card.querySelector('input[placeholder="Explain what needs to be fixed"]').value = "Missing preview screenshot";
+      const card = Array.from(document.querySelectorAll(".admin-item")).find(c => /aether_cc|Aether CC/i.test(c.textContent));
       Array.from(card.querySelectorAll("button")).find(b => b.textContent === "Reject").click();
     })()`);
-    await waitFor(`document.querySelector("[data-admin-status]").textContent.includes("Rejected aether_cc")`, "admin reject");
+    await waitFor(`document.querySelector("[data-admin-status]").textContent.includes("Rejected aether_cc")`, "owner blank reject");
+    const rejectedButtons = await cdp.eval(`(() => {
+      const card = Array.from(document.querySelectorAll(".admin-item.is-rejected-entry")).find(c => /aether_cc|Aether CC/i.test(c.textContent));
+      if (!card) return [];
+      return Array.from(card.querySelectorAll("button")).map(b => b.textContent.trim());
+    })()`);
+    assert(JSON.stringify(rejectedButtons) === JSON.stringify(["Recover", "Delete"]), "Rejected card must be red (.is-rejected-entry) and show only Recover and Delete: " + JSON.stringify(rejectedButtons));
+
+    // Recover moves rejected listing back to Pending so it can be re-reviewed
+    await cdp.eval(`(() => {
+      const card = Array.from(document.querySelectorAll(".admin-item.is-rejected-entry")).find(c => /aether_cc|Aether CC/i.test(c.textContent));
+      Array.from(card.querySelectorAll("button")).find(b => b.textContent === "Recover").click();
+    })()`);
+    await waitFor(`document.querySelector("[data-admin-status]").textContent.includes("Recovered ")`, "admin recover");
+
+    // Verify Reviews moderation plugin search filters the dropdown
+    await cdp.eval(`Array.from(document.querySelectorAll("[data-admin-tabs] .filter-tab")).find(b => b.textContent === "Reviews").click()`);
+    await waitFor(`!!document.querySelector('input[placeholder*="Filter by plugin name"]')`, "reviews search input");
+    const reviewsSearchCount = await cdp.eval(`(() => {
+      const input = document.querySelector('input[placeholder*="Filter by plugin name"]');
+      input.value = "aether";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      const sel = document.querySelector("[data-admin-body] select");
+      return sel ? Array.from(sel.options).filter(o => o.value).length : -1;
+    })()`);
+    assert(reviewsSearchCount === 1, "Reviews search should filter options to matching plugin, got: " + reviewsSearchCount);
+
+    // Verify Owner Admins tab: add user1 as admin, confirm regular admin sees 7 tabs + must give reject reason, then remove user1
+    await cdp.eval(`Array.from(document.querySelectorAll("[data-admin-tabs] .filter-tab")).find(b => b.textContent === "Admins").click()`);
+    await waitFor(`document.body.innerText.includes("Admin team (")`, "admins tab");
+    await cdp.eval(`(() => {
+      const row = Array.from(document.querySelectorAll(".admin-candidate-row")).find(r => r.textContent.includes("alice@example.com"));
+      Array.from(row.querySelectorAll("button")).find(b => b.textContent === "Make admin").click();
+    })()`);
+    await waitFor(`document.querySelector("[data-admin-status]").textContent.includes("is now an admin.")`, "owner grant admin");
+    backend.setUser("user1");
+    await go("/admin.html", `!document.querySelector("[data-admin-workspace]").hidden && document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 7 && Array.from(document.querySelectorAll("button")).some(b => b.textContent === "Reject")`);
+    await cdp.eval(`(() => {
+      const card = Array.from(document.querySelectorAll(".admin-item")).find(c => /aether_cc|Aether CC/i.test(c.textContent));
+      Array.from(card.querySelectorAll("button")).find(b => b.textContent === "Reject").click();
+    })()`);
+    await waitFor(`document.querySelector("[data-admin-status]").textContent.includes("Enter a rejection reason")`, "admin mandatory reason");
+    await cdp.eval(`(() => {
+      const card = Array.from(document.querySelectorAll(".admin-item")).find(c => /aether_cc|Aether CC/i.test(c.textContent));
+      const reasonInput = card.querySelector('input[placeholder]');
+      reasonInput.value = "Missing preview screenshot";
+      Array.from(card.querySelectorAll("button")).find(b => b.textContent === "Reject").click();
+    })()`);
+    await waitFor(`document.querySelector("[data-admin-status]").textContent.includes("Rejected aether_cc")`, "admin reject with reason");
+    backend.setUser("admin1");
+    await go("/admin.html", `document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 8 && document.querySelectorAll(".admin-divider-head h2").length >= 2`);
+    await cdp.eval(`Array.from(document.querySelectorAll("[data-admin-tabs] .filter-tab")).find(b => b.textContent === "Admins").click()`);
+    await waitFor(`document.body.innerText.includes("Admin team (")`, "admins tab reload");
+    await cdp.eval(`(() => {
+      window.confirm = () => true;
+      const row = Array.from(document.querySelectorAll(".featured-row")).find(r => r.textContent.includes("alice@example.com"));
+      Array.from(row.querySelectorAll("button")).find(b => b.textContent === "Remove admin").click();
+    })()`);
+    await waitFor(`document.querySelector("[data-admin-status]").textContent.includes("Removed admin access")`, "owner remove admin");
 
     backend.setUser("user1");
     await go("/my-uploads.html", `document.querySelectorAll(".upload-item").length >= 2`);
@@ -545,7 +608,7 @@ class CDP {
 
     // 8. Ban flow: admin bans user1 -> upload.html blocks user1
     backend.setUser("admin1");
-    await go("/admin.html", `document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 7`);
+    await go("/admin.html", `document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 8`);
     await cdp.eval(`document.querySelectorAll("[data-admin-tabs] .filter-tab")[4].click()`);
     await cdp.eval(`(() => {
       const cards = Array.from(document.querySelectorAll(".admin-item"));

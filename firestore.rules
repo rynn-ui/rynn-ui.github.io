@@ -30,6 +30,10 @@ service cloud.firestore {
       return signedIn() && exists(adminPath(uid()));
     }
 
+    function isOwner() {
+      return isAdmin() && get(adminPath(uid())).data.role == 'owner';
+    }
+
     function profile() {
       return get(userPath(uid())).data;
     }
@@ -264,7 +268,11 @@ service cloud.firestore {
 
     match /admins/{adminId} {
       allow read: if isAdmin() || (signedIn() && adminId == uid());
-      allow write: if false;
+      allow create, update: if isOwner()
+        && adminId != uid()
+        && request.resource.data.keys().hasOnly(['role', 'email', 'displayName', 'addedAt', 'addedBy', 'active'])
+        && request.resource.data.role == 'admin';
+      allow delete: if isOwner() && adminId != uid();
     }
 
     match /auditLogs/{logId} {

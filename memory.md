@@ -209,3 +209,10 @@ Last updated: 2026-12-03
 - Built `tests/e2e.verify.js` (`npm run test:e2e`) and passed full browser E2E suite in headless Edge across all flows and 360px viewports.
 - Deployed Worker (`https://keyflaw-upload.kagedrop.workers.dev`) and verified `GET /` (`200`) and anonymous `POST /` (`401`).
 - Remaining final steps: commit & push to `origin/main` for GitHub Pages deploy, publish the first APK in `admin.html`, and verify on a real Android phone.
+
+### Admin Console Upgrades (Review queue split, Reviews search, Owner role): DONE (2026-12-03)
+
+- Split `Review` tab into `.kfpack Review Queue` and `.kfplug Review Queue` collapsible `<details>` cards (plus collapsible `Approved listings`), renamed `Approve` to `Accept`, styled rejected cards red (`.is-rejected-entry`) with only `Recover` and `Delete` actions, and made rejection reasons optional for the Owner and compulsory for regular admins.
+- Added live `Search plugins` filter input (`Filter by plugin name, ID, or author`) to the `Reviews` moderation tab.
+- Added highest-power `Owner` role (`admins/{uid}.role === "owner"`), enforced in `firestore.rules` (deployed to `keyflaw`) and exposed as the Owner-only `Admins` tab in `admin.js` / `admin.html` / `auth.js`; promoted live `admins/bklSCQwSFOTP8qMXKiIyW1HwK4H3` to `role: "owner"`.
+- Verified with `node --check`, zero-emoji/zero-gradient source scans, `npm run test:worker` (9/9 passed), and `npm run test:e2e` (`ALL PHASE 8 E2E CHECKS PASSED`).

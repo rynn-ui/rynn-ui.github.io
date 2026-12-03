@@ -21,17 +21,21 @@
     { id: "featured", label: "Featured" },
     { id: "users", label: "Users" },
     { id: "activity", label: "Activity" },
-    { id: "apps", label: "Apps" }
+    { id: "apps", label: "Apps" },
+    { id: "admins", label: "Admins", ownerOnly: true }
   ];
 
   var state = {
     user: null,
     isAdmin: false,
+    isOwner: false,
     loaded: false,
     busy: false,
     activeTab: "review",
     pluginFilter: "all",
+    ratingPluginQuery: "",
     userQuery: "",
+    adminUserQuery: "",
     auditFilter: "all",
     selectedRatingPluginId: "",
     expandedUserUid: "",
@@ -41,6 +45,7 @@
     apps: [],
     reports: [],
     users: [],
+    admins: [],
     auditLogs: [],
     ratings: []
   };
@@ -314,7 +319,8 @@
       db.collection("users").limit(200).get(),
       db.collection("auditLogs").orderBy("at", "desc").limit(100).get().catch(function () {
         return db.collection("auditLogs").limit(100).get();
-      })
+      }),
+      state.isOwner ? db.collection("admins").get() : Promise.resolve({ docs: [] })
     ]).then(function (results) {
       state.plugins = results[0].docs.map(function (d) {
         return Object.assign({ id: d.id }, d.data());
@@ -353,6 +359,15 @@
         var aT = toDate(a.at);
         var bT = toDate(b.at);
         return (bT ? bT.getTime() : 0) - (aT ? aT.getTime() : 0);
+      });
+
+      state.admins = results[6].docs.map(function (d) {
+        return Object.assign({ uid: d.id }, d.data());
+      }).sort(function (a, b) {
+        if ((a.role === "owner") !== (b.role === "owner")) {
+          return a.role === "owner" ? -1 : 1;
+        }
+        return (a.displayName || a.email || a.uid).localeCompare(b.displayName || b.email || b.uid);
       });
 
       return Promise.all([
@@ -413,6 +428,9 @@
     }).length;
 
     TABS.forEach(function (tab) {
+      if (tab.ownerOnly && !state.isOwner) {
+        return;
+      }
       var label = tab.label;
       if (tab.id === "review" && pendingCount > 0) {
         label += " (" + pendingCount + ")";
@@ -432,20 +450,87 @@
   }
 
   function buildPluginAdminCard(plugin, isPending) {
-    var card = el("article", "card panel admin-item");
-    var head = el("div", "upload-item-head");
+    var isRejected = plugin.status === "rejected";
+    var card = el("details", "card admin-item admin-collapse" + (isRejected ? " is-rejected-entry" : ""));
+    if (isPending) {
+      card.open = true;
+    }
+
+    var summary = el("summary", "admin-collapse-summary");
+    var summaryLeft = el("div", "admin-collapse-meta");
+    summaryLeft.appendChild(el("strong", null, plugin.name || plugin.id));
+    summaryLeft.appendChild(el("span", "hint", "by " + (plugin.author || "Unknown") + " | id: " + plugin.id));
+    summary.appendChild(summaryLeft);
+
     var chips = el("div", "plugin-chips");
     chips.appendChild(el("span", "chip chip-small", plugin.type || "kfpack"));
     chips.appendChild(el("span", "chip chip-small", "v" + (plugin.version || "1.0.0")));
     chips.appendChild(el("span", "chip chip-small chip-status-" + (plugin.status || "pending"), plugin.status || "pending"));
-    head.appendChild(chips);
-    head.appendChild(el("span", "hint", "id: " + plugin.id));
-    card.appendChild(head);
+    summary.appendChild(chips);
+    card.appendChild(summary);
 
-    card.appendChild(el("h3", null, plugin.name || plugin.id));
-    card.appendChild(el("p", "hint", "By " + (plugin.author || "Unknown") + " | Uploader: " + (plugin.uploaderName || plugin.uploaderUid || "unknown")));
-    if (plugin.fileRepoPath) {
-      card.appendChild(el("p", "hint", "File: " + plugin.fileRepoPath));
+    var body = el("div", "admin-collapse-body");
+    body.appendChild(el("p", "hint", "Uploader: " + (plugin.uploaderName || plugin.uploaderUid || "unknown") + (plugin.fileRepoPath ? " | File: " + plugin.fileRepoPath : "")));
+
+    if (isRejected) {
+      if (plugin.rejectReason) {
+        var reasonBox = el("div", "notice-box is-danger");
+        reasonBox.appendChild(el("strong", null, "Rejection reason"));
+        reasonBox.appendChild(el("p", null, plugin.rejectReason));
+        body.appendChild(reasonBox);
+      }
+
+      var rejectedActions = el("div", "plugin-actions");
+      var recoverBtn = el("button", "btn btn-primary btn-small", "Recover");
+      recoverBtn.type = "button";
+      recoverBtn.addEventListener("click", function () {
+        runAction("Recovering " + plugin.id, function () {
+          var batch = db.batch();
+          batch.update(db.collection("plugins").doc(plugin.id), {
+            status: "pending",
+            rejectReason: "",
+            reviewedAt: null
+          });
+          addAuditEntry(batch, "recover", "plugin", plugin.id, "Recovered rejected plugin back to pending");
+          return batch.commit().then(rebuildCatalog).then(function () {
+            setStatus("Recovered " + (plugin.name || plugin.id) + " back to Pending.", "success");
+          });
+        });
+      });
+      rejectedActions.appendChild(recoverBtn);
+
+      var delRejectedBtn = el("button", "btn btn-ghost btn-small btn-danger-outline", "Delete");
+      delRejectedBtn.type = "button";
+      delRejectedBtn.addEventListener("click", function () {
+        if (!window.confirm("Delete " + (plugin.name || plugin.id) + " completely and remove its repository file?")) {
+          return;
+        }
+        runAction("Deleting " + plugin.id, function () {
+          var removeFile = plugin.fileRepoPath && /^files\/(kfpack|kfplug)\//.test(plugin.fileRepoPath)
+            ? workerFetch("/admin/delete-file", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ path: plugin.fileRepoPath })
+            })
+            : Promise.resolve();
+          return removeFile.then(function () {
+            var batch = db.batch();
+            batch.delete(db.collection("plugins").doc(plugin.id));
+            if (plugin.uploaderUid) {
+              batch.delete(db.collection("pendingUploads").doc(plugin.uploaderUid));
+            }
+            addAuditEntry(batch, "delete", "plugin", plugin.id, "Deleted rejected plugin completely");
+            return batch.commit();
+          }).then(rebuildCatalog).then(function () {
+            setStatus("Deleted " + plugin.id + " completely.", "success");
+          });
+        });
+      });
+      rejectedActions.appendChild(delRejectedBtn);
+
+      body.appendChild(rejectedActions);
+      card.appendChild(body);
+      return card;
     }
 
     if (Array.isArray(plugin.effects) && plugin.effects.length) {
@@ -453,12 +538,11 @@
       plugin.effects.slice(0, 10).forEach(function (eff) {
         effects.appendChild(el("span", "chip chip-small", String(eff)));
       });
-      card.appendChild(effects);
+      body.appendChild(effects);
     }
 
     if (plugin.paramsPreview) {
-      var pre = el("pre", "params-preview card", plugin.paramsPreview);
-      card.appendChild(pre);
+      body.appendChild(el("pre", "params-preview card", plugin.paramsPreview));
     }
 
     var editGrid = el("div", "upload-fields");
@@ -497,15 +581,15 @@
     descInput.value = plugin.description || "";
     descField.appendChild(descInput);
     editGrid.appendChild(descField);
-    card.appendChild(editGrid);
+    body.appendChild(editGrid);
 
     var rejectField = el("label", "field");
-    rejectField.appendChild(el("span", null, "Rejection reason (if rejecting)"));
+    rejectField.appendChild(el("span", null, state.isOwner ? "Rejection reason (optional for owner)" : "Rejection reason (required)"));
     var rejectInput = el("input", "input");
-    rejectInput.placeholder = "Explain what needs to be fixed";
+    rejectInput.placeholder = state.isOwner ? "Optional reason for creator" : "Explain what needs to be fixed";
     rejectInput.value = plugin.rejectReason || "";
     rejectField.appendChild(rejectInput);
-    card.appendChild(rejectField);
+    body.appendChild(rejectField);
 
     function editedFields() {
       var rawShot = shotInput.value.trim();
@@ -523,9 +607,9 @@
 
     var actions = el("div", "plugin-actions");
     if (isPending || plugin.status !== "approved") {
-      var approveBtn = el("button", "btn btn-primary btn-small", "Approve");
-      approveBtn.type = "button";
-      approveBtn.addEventListener("click", function () {
+      var acceptBtn = el("button", "btn btn-primary btn-small", "Accept");
+      acceptBtn.type = "button";
+      acceptBtn.addEventListener("click", function () {
         runAction("Approving " + plugin.id, function () {
           var updates = Object.assign(editedFields(), {
             status: "approved",
@@ -543,7 +627,7 @@
           });
         });
       });
-      actions.appendChild(approveBtn);
+      actions.appendChild(acceptBtn);
     }
 
     var saveBtn = el("button", "btn btn-ghost btn-small", "Save metadata");
@@ -561,33 +645,34 @@
     });
     actions.appendChild(saveBtn);
 
-    if (plugin.status !== "rejected") {
-      var rejectBtn = el("button", "btn btn-ghost btn-small", "Reject");
-      rejectBtn.type = "button";
-      rejectBtn.addEventListener("click", function () {
-        var reason = rejectInput.value.trim();
-        if (!reason) {
-          setStatus("Enter a rejection reason before rejecting.", "error");
-          return;
+    var rejectBtn = el("button", "btn btn-ghost btn-small btn-danger-outline", "Reject");
+    rejectBtn.type = "button";
+    rejectBtn.addEventListener("click", function () {
+      var reason = rejectInput.value.trim();
+      if (!reason && !state.isOwner) {
+        setStatus("Enter a rejection reason before rejecting.", "error");
+        return;
+      }
+      if (!reason) {
+        reason = "Rejected by owner.";
+      }
+      runAction("Rejecting " + plugin.id, function () {
+        var batch = db.batch();
+        batch.update(db.collection("plugins").doc(plugin.id), {
+          status: "rejected",
+          rejectReason: reason,
+          reviewedAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        if (plugin.uploaderUid) {
+          batch.delete(db.collection("pendingUploads").doc(plugin.uploaderUid));
         }
-        runAction("Rejecting " + plugin.id, function () {
-          var batch = db.batch();
-          batch.update(db.collection("plugins").doc(plugin.id), {
-            status: "rejected",
-            rejectReason: reason,
-            reviewedAt: firebase.firestore.FieldValue.serverTimestamp()
-          });
-          if (plugin.uploaderUid) {
-            batch.delete(db.collection("pendingUploads").doc(plugin.uploaderUid));
-          }
-          addAuditEntry(batch, "reject", "plugin", plugin.id, reason);
-          return batch.commit().then(rebuildCatalog).then(function () {
-            setStatus("Rejected " + plugin.id + ".", "success");
-          });
+        addAuditEntry(batch, "reject", "plugin", plugin.id, reason);
+        return batch.commit().then(rebuildCatalog).then(function () {
+          setStatus("Rejected " + plugin.id + ".", "success");
         });
       });
-      actions.appendChild(rejectBtn);
-    }
+    });
+    actions.appendChild(rejectBtn);
 
     var deleteBtn = el("button", "btn btn-ghost btn-small btn-danger-outline", "Delete");
     deleteBtn.type = "button";
@@ -619,7 +704,8 @@
     });
     actions.appendChild(deleteBtn);
 
-    card.appendChild(actions);
+    body.appendChild(actions);
+    card.appendChild(body);
     return card;
   }
 
@@ -710,49 +796,57 @@
     return card;
   }
 
+  function renderReviewSection(host, title, typeKey, plugins, pendingVersions) {
+    var section = el("div", "admin-review-group");
+    var head = el("div", "admin-divider-head");
+    head.appendChild(el("h2", null, title + " (" + (plugins.length + pendingVersions.length) + ")"));
+    section.appendChild(head);
+
+    if (!plugins.length && !pendingVersions.length) {
+      section.appendChild(el("div", "card panel", "No pending or rejected ." + typeKey + " submissions."));
+    } else {
+      plugins.forEach(function (plugin) {
+        section.appendChild(buildPluginAdminCard(plugin, plugin.status === "pending"));
+      });
+      pendingVersions.forEach(function (ver) {
+        section.appendChild(buildPendingVersionCard(ver));
+      });
+    }
+    host.appendChild(section);
+  }
+
   function renderReviewTab(host) {
-    var pendingPlugins = state.plugins.filter(function (p) {
-      return p.status === "pending";
+    var queueItems = state.plugins.filter(function (p) {
+      return p.status === "pending" || p.status === "rejected";
+    }).sort(function (a, b) {
+      if (a.status !== b.status) {
+        return a.status === "pending" ? -1 : 1;
+      }
+      return 0;
     });
-    host.appendChild(el("h2", null, "Pending review (" + (pendingPlugins.length + state.pendingVersions.length) + ")"));
 
-    if (!pendingPlugins.length && !state.pendingVersions.length) {
-      host.appendChild(el("div", "card panel", "No pending submissions in the queue."));
+    var kfpackItems = queueItems.filter(function (p) { return p.type !== "kfplug"; });
+    var kfplugItems = queueItems.filter(function (p) { return p.type === "kfplug"; });
+    var kfpackUpdates = state.pendingVersions.filter(function (v) { return (v.plugin && v.plugin.type) !== "kfplug"; });
+    var kfplugUpdates = state.pendingVersions.filter(function (v) { return v.plugin && v.plugin.type === "kfplug"; });
+
+    renderReviewSection(host, ".kfpack Review Queue", "kfpack", kfpackItems, kfpackUpdates);
+    renderReviewSection(host, ".kfplug Review Queue", "kfplug", kfplugItems, kfplugUpdates);
+
+    var approved = state.plugins.filter(function (p) { return p.status === "approved"; });
+    var approvedBox = el("details", "admin-approved-box");
+    var approvedSummary = el("summary", "admin-approved-summary", "Approved listings (" + approved.length + ")");
+    approvedBox.appendChild(approvedSummary);
+    var approvedBody = el("div", "admin-collapse-body");
+    if (!approved.length) {
+      approvedBody.appendChild(el("div", "card panel", "No approved plugins yet."));
     } else {
-      pendingPlugins.forEach(function (plugin) {
-        host.appendChild(buildPluginAdminCard(plugin, true));
-      });
-      state.pendingVersions.forEach(function (ver) {
-        host.appendChild(buildPendingVersionCard(ver));
+      approved.forEach(function (plugin) {
+        approvedBody.appendChild(buildPluginAdminCard(plugin, false));
       });
     }
-
-    var catalogHead = el("div", "admin-subhead");
-    catalogHead.appendChild(el("h2", null, "All listings (" + state.plugins.length + ")"));
-    var filterSelect = el("select", "select admin-inline-select");
-    [["all", "All statuses"], ["approved", "Approved"], ["rejected", "Rejected"], ["pending", "Pending"]].forEach(function (opt) {
-      var o = el("option", null, opt[1]);
-      o.value = opt[0];
-      o.selected = state.pluginFilter === opt[0];
-      filterSelect.appendChild(o);
-    });
-    filterSelect.addEventListener("change", function () {
-      state.pluginFilter = filterSelect.value;
-      renderWorkspace();
-    });
-    catalogHead.appendChild(filterSelect);
-    host.appendChild(catalogHead);
-
-    var filtered = state.plugins.filter(function (p) {
-      return state.pluginFilter === "all" || p.status === state.pluginFilter;
-    });
-    if (!filtered.length) {
-      host.appendChild(el("div", "card panel", "No plugins match the selected status."));
-    } else {
-      filtered.forEach(function (plugin) {
-        host.appendChild(buildPluginAdminCard(plugin, false));
-      });
-    }
+    approvedBox.appendChild(approvedBody);
+    host.appendChild(approvedBox);
   }
 
   function renderReportsTab(host) {
@@ -857,18 +951,56 @@
     }
 
     var picker = el("div", "card panel admin-picker");
+    var searchField = el("label", "field");
+    searchField.appendChild(el("span", null, "Search plugins"));
+    var searchInput = el("input", "input");
+    searchInput.type = "search";
+    searchInput.placeholder = "Filter by plugin name, ID, or author";
+    searchInput.value = state.ratingPluginQuery;
+    searchField.appendChild(searchInput);
+    picker.appendChild(searchField);
+
     var field = el("label", "field");
     field.appendChild(el("span", null, "Select plugin"));
     var select = el("select", "select");
-    state.plugins.forEach(function (p) {
-      var opt = el("option", null, (p.name || p.id) + " (" + (p.ratingCount || 0) + " ratings)");
-      opt.value = p.id;
-      opt.selected = p.id === state.selectedRatingPluginId;
-      select.appendChild(opt);
+
+    function populateOptions() {
+      clear(select);
+      var q = state.ratingPluginQuery.trim().toLowerCase();
+      var matches = state.plugins.filter(function (p) {
+        if (!q) {
+          return true;
+        }
+        return [p.name, p.id, p.author].join(" ").toLowerCase().indexOf(q) !== -1;
+      });
+      if (!matches.length) {
+        var noneOpt = el("option", null, "No plugins match search");
+        noneOpt.value = "";
+        select.appendChild(noneOpt);
+        return;
+      }
+      matches.forEach(function (p) {
+        var opt = el("option", null, (p.name || p.id) + " (" + (p.ratingCount || 0) + " ratings)");
+        opt.value = p.id;
+        opt.selected = p.id === state.selectedRatingPluginId;
+        select.appendChild(opt);
+      });
+      if (!matches.some(function (p) { return p.id === state.selectedRatingPluginId; })) {
+        state.selectedRatingPluginId = matches[0].id;
+        select.value = matches[0].id;
+      }
+    }
+
+    populateOptions();
+    searchInput.addEventListener("input", function () {
+      state.ratingPluginQuery = searchInput.value;
+      populateOptions();
     });
     select.addEventListener("change", function () {
       state.selectedRatingPluginId = select.value;
-      runAction("Loading reviews", loadSelectedRatings);
+      if (state.selectedRatingPluginId) {
+        runAction("Loading reviews", loadSelectedRatings);
+      }
     });
     field.appendChild(select);
     picker.appendChild(field);
@@ -1407,6 +1539,164 @@
     });
   }
 
+  function renderAdminsTab(host) {
+    if (!state.isOwner) {
+      host.appendChild(el("div", "card panel", "Owner access required."));
+      return;
+    }
+
+    host.appendChild(el("h2", null, "Admin team (" + state.admins.length + ")"));
+    state.admins.forEach(function (adm) {
+      var isOwnerEntry = adm.role === "owner" || adm.uid === state.user.uid;
+      var card = el("div", "card panel featured-row");
+      var info = el("div", "featured-row-info");
+      info.appendChild(el("span", "chip chip-small " + (isOwnerEntry ? "chip-accent" : "chip-status-approved"), isOwnerEntry ? "Owner" : "Admin"));
+      var textWrap = el("div", "admin-team-text");
+      textWrap.appendChild(el("strong", null, adm.displayName || adm.email || adm.uid));
+      textWrap.appendChild(el("span", "hint", (adm.email ? adm.email + " | " : "") + "UID: " + adm.uid));
+      info.appendChild(textWrap);
+      card.appendChild(info);
+
+      if (!isOwnerEntry) {
+        var removeBtn = el("button", "btn btn-ghost btn-small btn-danger-outline", "Remove admin");
+        removeBtn.type = "button";
+        removeBtn.addEventListener("click", function () {
+          if (!window.confirm("Remove admin access for " + (adm.displayName || adm.email || adm.uid) + "?")) {
+            return;
+          }
+          runAction("Removing admin", function () {
+            var batch = db.batch();
+            batch.delete(db.collection("admins").doc(adm.uid));
+            addAuditEntry(batch, "admin_remove", "admin", adm.uid, "Removed admin " + (adm.email || adm.uid));
+            return batch.commit().then(function () {
+              setStatus("Removed admin access for " + (adm.displayName || adm.uid) + ".", "success");
+            });
+          });
+        });
+        card.appendChild(removeBtn);
+      }
+      host.appendChild(card);
+    });
+
+    host.appendChild(el("h2", null, "Add admin from signed-in users"));
+    var searchCard = el("div", "card panel admin-picker");
+    var searchField = el("label", "field");
+    searchField.appendChild(el("span", null, "Search users by email or name"));
+    var userSearch = el("input", "input");
+    userSearch.type = "search";
+    userSearch.placeholder = "Type email or display name";
+    userSearch.value = state.adminUserQuery;
+    searchField.appendChild(userSearch);
+    searchCard.appendChild(searchField);
+    var candidatesHost = el("div", "upload-versions");
+
+    function renderCandidates() {
+      clear(candidatesHost);
+      var adminIds = {};
+      state.admins.forEach(function (a) { adminIds[a.uid] = true; });
+      var q = state.adminUserQuery.trim().toLowerCase();
+      var candidates = state.users.filter(function (u) {
+        if (adminIds[u.uid]) return false;
+        if (!q) return true;
+        return [u.displayName, u.email, u.uid].join(" ").toLowerCase().indexOf(q) !== -1;
+      }).slice(0, 10);
+
+      if (!candidates.length) {
+        candidatesHost.appendChild(el("p", "hint", "No matching non-admin users found."));
+        return;
+      }
+      candidates.forEach(function (u) {
+        var row = el("div", "upload-version-row admin-candidate-row");
+        var meta = el("div", "admin-team-text");
+        meta.appendChild(el("strong", null, u.displayName || "Keyflaw user"));
+        meta.appendChild(el("span", "hint", (u.email || "No email") + " | " + u.uid));
+        row.appendChild(meta);
+        var addBtn = el("button", "btn btn-primary btn-small", "Make admin");
+        addBtn.type = "button";
+        addBtn.addEventListener("click", function () {
+          runAction("Promoting user to admin", function () {
+            var batch = db.batch();
+            batch.set(db.collection("admins").doc(u.uid), {
+              active: true,
+              role: "admin",
+              email: u.email || "",
+              displayName: u.displayName || "",
+              addedBy: state.user.uid,
+              addedAt: firebase.firestore.FieldValue.serverTimestamp()
+            });
+            addAuditEntry(batch, "admin_add", "admin", u.uid, "Promoted " + (u.email || u.uid) + " to admin");
+            return batch.commit().then(function () {
+              setStatus((u.displayName || u.email || u.uid) + " is now an admin.", "success");
+            });
+          });
+        });
+        row.appendChild(addBtn);
+        candidatesHost.appendChild(row);
+      });
+    }
+
+    renderCandidates();
+    userSearch.addEventListener("input", function () {
+      state.adminUserQuery = userSearch.value;
+      renderCandidates();
+    });
+    searchCard.appendChild(candidatesHost);
+    host.appendChild(searchCard);
+
+    host.appendChild(el("h2", null, "Add admin by UID"));
+    var uidForm = el("form", "card panel upload-form");
+    var uidFields = el("div", "upload-fields");
+    var uidField = el("label", "field");
+    uidField.appendChild(el("span", null, "Firebase User UID"));
+    var uidInput = el("input", "input");
+    uidInput.placeholder = "Paste Firebase UID";
+    uidField.appendChild(uidInput);
+    uidFields.appendChild(uidField);
+
+    var emailField = el("label", "field");
+    emailField.appendChild(el("span", null, "Label or email (optional)"));
+    var emailInput = el("input", "input");
+    emailInput.placeholder = "moderator@example.com";
+    emailField.appendChild(emailInput);
+    uidFields.appendChild(emailField);
+    uidForm.appendChild(uidFields);
+
+    var addUidBtn = el("button", "btn btn-primary btn-small", "Add admin");
+    addUidBtn.type = "submit";
+    uidForm.appendChild(addUidBtn);
+    uidForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var uid = uidInput.value.trim();
+      var label = emailInput.value.trim();
+      if (!uid || uid.length < 6) {
+        setStatus("Enter a valid Firebase User UID.", "error");
+        return;
+      }
+      if (uid === state.user.uid) {
+        setStatus("You are already the Owner.", "error");
+        return;
+      }
+      runAction("Adding admin " + uid, function () {
+        var batch = db.batch();
+        batch.set(db.collection("admins").doc(uid), {
+          active: true,
+          role: "admin",
+          email: label,
+          displayName: label,
+          addedBy: state.user.uid,
+          addedAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        addAuditEntry(batch, "admin_add", "admin", uid, "Added admin " + (label || uid));
+        return batch.commit().then(function () {
+          uidInput.value = "";
+          emailInput.value = "";
+          setStatus("Added admin " + (label || uid) + ".", "success");
+        });
+      });
+    });
+    host.appendChild(uidForm);
+  }
+
   function renderWorkspace() {
     var workspace = document.querySelector("[data-admin-workspace]");
     var body = document.querySelector("[data-admin-body]");
@@ -1418,6 +1708,10 @@
     if (!state.user || !state.isAdmin) {
       clear(body);
       return;
+    }
+
+    if (state.activeTab === "admins" && !state.isOwner) {
+      state.activeTab = "review";
     }
 
     renderTabs();
@@ -1441,6 +1735,8 @@
       renderActivityTab(body);
     } else if (state.activeTab === "apps") {
       renderAppsTab(body);
+    } else if (state.activeTab === "admins") {
+      renderAdminsTab(body);
     }
   }
 
@@ -1458,6 +1754,7 @@
       var current = detail || (window.KeyflawAuth && window.KeyflawAuth.current ? window.KeyflawAuth.current() : null);
       state.user = current && current.user ? current.user : null;
       state.isAdmin = Boolean(current && current.isAdmin);
+      state.isOwner = Boolean(current && current.isOwner);
       if (!state.user || !state.isAdmin) {
         state.loaded = false;
         setStatus("", "");

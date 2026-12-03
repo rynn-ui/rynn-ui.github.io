@@ -19,6 +19,7 @@
     user: null,
     profile: null,
     isAdmin: false,
+    isOwner: false,
     ready: false,
     busy: false
   };
@@ -129,6 +130,12 @@
     document.querySelectorAll("[data-auth-nonadmin]").forEach(function (node) {
       node.hidden = signedOut || state.isAdmin;
     });
+    document.querySelectorAll("[data-auth-owner]").forEach(function (node) {
+      node.hidden = signedOut || !state.isOwner;
+    });
+    document.querySelectorAll("[data-auth-admin-only]").forEach(function (node) {
+      node.hidden = signedOut || !state.isAdmin || state.isOwner;
+    });
 
     document.querySelectorAll("[data-auth-signin]").forEach(function (button) {
       button.disabled = !state.ready || state.busy;
@@ -182,6 +189,7 @@
         user: state.user,
         profile: state.profile,
         isAdmin: state.isAdmin,
+        isOwner: state.isOwner,
         ready: state.ready
       }
     }));
@@ -314,8 +322,10 @@
     }).then(function () {
       return db.collection("admins").doc(user.uid).get();
     }).then(function (admin) {
+      var adminData = admin.exists ? admin.data() || {} : null;
       state.profile = mergeProfile(currentDoc, data);
       state.isAdmin = admin.exists;
+      state.isOwner = Boolean(adminData && adminData.role === "owner");
       state.ready = true;
       state.busy = false;
       render();
@@ -323,6 +333,7 @@
     }).catch(function () {
       state.profile = mergeProfile(currentDoc, data);
       state.isAdmin = false;
+      state.isOwner = false;
       state.ready = true;
       state.busy = false;
       setMessage("Your account is signed in, but the profile could not sync. Reload to try again.", true);
@@ -374,6 +385,7 @@
     if (!user) {
       state.profile = null;
       state.isAdmin = false;
+      state.isOwner = false;
       state.ready = true;
       render();
       dispatch();
@@ -389,6 +401,7 @@
         user: state.user,
         profile: state.profile,
         isAdmin: state.isAdmin,
+        isOwner: state.isOwner,
         ready: state.ready
       };
     },

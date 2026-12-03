@@ -322,7 +322,7 @@ async function writeFirestore(unique, adminUid) {
     writes.push({
       update: {
         name: `${basePath}/admins/${adminUid}`,
-        fields: encodeFields({ active: true })
+        fields: encodeFields({ active: true, role: "owner" })
       },
       updateTransforms: [{ fieldPath: "addedAt", setToServerValue: "REQUEST_TIME" }]
     });

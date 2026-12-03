@@ -12,6 +12,7 @@ const {
   getDoc,
   setDoc,
   updateDoc,
+  deleteDoc,
   addDoc,
   collection,
   writeBatch,
@@ -333,15 +334,16 @@ test("users cannot read another profile or write apps", async () => {
   await assertFails(setDoc(doc(aliceDb, "apps/keyflaw"), { name: "Hijacked" }));
 });
 
-test("admin-only collections reject non-admin writes", async () => {
+test("admin-only collections reject non-admin writes and owner manages admins", async () => {
   await testEnv.withSecurityRulesDisabled(async (context) => {
     const db = dbFor(context);
     await setDoc(doc(db, "users/alice"), userDoc("alice"));
-    await setDoc(doc(db, "admins/root"), { active: true });
+    await setDoc(doc(db, "admins/root"), { active: true, role: "admin" });
+    await setDoc(doc(db, "admins/owner1"), { active: true, role: "owner" });
   });
 
   const aliceDb = dbFor(testEnv.authenticatedContext("alice"));
-  await assertFails(setDoc(doc(aliceDb, "admins/alice"), { active: true }));
+  await assertFails(setDoc(doc(aliceDb, "admins/alice"), { active: true, role: "admin" }));
   await assertFails(updateDoc(doc(aliceDb, "users/alice"), {
     banned: true,
     lastSeen: serverTimestamp()
@@ -351,6 +353,19 @@ test("admin-only collections reject non-admin writes", async () => {
   await assertSucceeds(updateDoc(doc(adminDb, "users/alice"), {
     banned: true
   }));
+  await assertFails(setDoc(doc(adminDb, "admins/alice"), { active: true, role: "admin" }));
+
+  const ownerDb = dbFor(testEnv.authenticatedContext("owner1"));
+  await assertSucceeds(setDoc(doc(ownerDb, "admins/alice"), {
+    active: true,
+    role: "admin",
+    email: "alice@example.com",
+    displayName: "Alice",
+    addedBy: "owner1",
+    addedAt: serverTimestamp()
+  }));
+  await assertFails(setDoc(doc(ownerDb, "admins/bob"), { active: true, role: "owner" }));
+  await assertFails(deleteDoc(doc(ownerDb, "admins/owner1")));
 });
 
 test("public can increment only download counters on approved content", async () => {
