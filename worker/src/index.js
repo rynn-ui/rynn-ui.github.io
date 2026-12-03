@@ -307,7 +307,6 @@ async function commitUploadFirestore(env, user, payload, fileRepoPath, usedToday
   const saToken = await getServiceAccessToken(env.FIREBASE_SERVICE_ACCOUNT, fetcher);
   const projectId = env.FIREBASE_PROJECT_ID || "keyflaw";
   const basePath = "projects/" + projectId + "/databases/(default)/documents";
-  const nowIso = new Date().toISOString();
   const nextCount = usedToday + 1;
 
   const writes = [
@@ -412,7 +411,7 @@ async function commitUploadFirestore(env, user, payload, fileRepoPath, usedToday
       Authorization: "Bearer " + saToken,
       "Content-Type": "application/json"
     },
-    body: JSON.stringify({ writes, transactionTime: nowIso })
+    body: JSON.stringify({ writes })
   });
   if (!res.ok) {
     const errText = await res.text().catch(() => "");
@@ -766,8 +765,13 @@ async function handleUpload(request, env, fetcher) {
 
   let firestoreCommitted = false;
   if (env.FIREBASE_SERVICE_ACCOUNT && metadata) {
-    await commitUploadFirestore(env, user, { ...metadata, pluginId, type, version, mode, fileSize: file.size }, fileRepoPath, usedToday, today, fetcher);
-    firestoreCommitted = true;
+    try {
+      await commitUploadFirestore(env, user, { ...metadata, pluginId, type, version, mode, fileSize: file.size }, fileRepoPath, usedToday, today, fetcher);
+      firestoreCommitted = true;
+    } catch (error) {
+      await deleteFileFromGitHub(env, fileRepoPath, "Rollback failed submission: " + pluginId, fetcher).catch(() => {});
+      throw error;
+    }
   }
 
   return {

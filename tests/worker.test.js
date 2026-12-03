@@ -362,6 +362,7 @@ test("service-account mode resets yesterday quota and commits Firestore atomical
   const body = await res.json();
   assert.equal(body.firestoreCommitted, true);
   assert.ok(commitPayload && Array.isArray(commitPayload.writes));
+  assert.equal("transactionTime" in commitPayload, false);
   assert.equal(commitPayload.writes.length, 4);
   const userWrite = commitPayload.writes.find((w) => w.update.name.endsWith("/users/alice-uid"));
   assert.equal(userWrite.update.fields.uploadCountToday.integerValue, "1");

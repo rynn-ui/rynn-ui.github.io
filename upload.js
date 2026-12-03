@@ -870,6 +870,20 @@
       logoClearBtn.addEventListener("click", clearLogoSelection);
     }
 
+    var successModal = document.querySelector("[data-upload-success-modal]");
+    var successSummary = document.querySelector("[data-upload-success-summary]");
+    var successCloseBtn = document.querySelector("[data-upload-success-close]");
+    if (successCloseBtn && successModal) {
+      successCloseBtn.addEventListener("click", function () {
+        successModal.hidden = true;
+      });
+      successModal.addEventListener("click", function (event) {
+        if (event.target === successModal) {
+          successModal.hidden = true;
+        }
+      });
+    }
+
     if (form) {
       form.addEventListener("submit", function (event) {
         event.preventDefault();
@@ -980,11 +994,18 @@
           setStatus("[data-upload-status]", "Recording submission in review queue...", "");
           return commitSubmission(current.user, payload, path);
         }).then(function () {
+          var submittedTitle = (payload.name || payload.pluginId) + " v" + payload.version;
           state.parsed = null;
           form.reset();
           clearLogoSelection();
           renderPreview(null);
-          setStatus("[data-upload-status]", "Submitted for review. Track status in My Uploads.", "success");
+          setStatus("[data-upload-status]", "Submitted for review. Track status in Uploaded plugins.", "success");
+          if (successSummary) {
+            successSummary.textContent = submittedTitle + " has been submitted for admin review. You can manage it in Uploaded plugins.";
+          }
+          if (successModal) {
+            successModal.hidden = false;
+          }
           return checkEligibility(current.user);
         }).catch(function (error) {
           setStatus("[data-upload-status]", error.message || "Upload could not complete.", "error");

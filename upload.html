@@ -190,6 +190,20 @@
   </section>
 </main>
 
+<div class="loading-modal" data-upload-success-modal hidden role="dialog" aria-modal="true" aria-labelledby="uploadSuccessTitle">
+  <div class="card panel loading-modal-card">
+    <div class="loading-modal-head">
+      <span class="chip chip-status-approved">Submitted</span>
+      <h2 id="uploadSuccessTitle">Submitted for review</h2>
+    </div>
+    <p class="hint" data-upload-success-summary>Your plugin package has been submitted and is waiting for admin review.</p>
+    <div class="plugin-actions">
+      <a class="btn btn-primary btn-small" href="my-uploads.html">View Uploaded plugins</a>
+      <button class="btn btn-ghost btn-small" type="button" data-upload-success-close>Done</button>
+    </div>
+  </div>
+</div>
+
 <footer class="site-footer">
   <div class="wrap footer-inner">
     <span>Keyflaw <span data-year></span></span>

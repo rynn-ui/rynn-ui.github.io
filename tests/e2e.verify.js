@@ -502,7 +502,10 @@ class CDP {
     })()`);
     await waitFor(`!document.querySelector("[data-upload-submit]").disabled && !document.querySelector("[data-upload-logo-preview]").hidden`, "emp inspect with logo");
     await cdp.eval(`document.querySelector("[data-upload-submit]").click()`);
-    await waitFor(`document.querySelector("[data-upload-status]").textContent.includes("Submitted for review")`, "EMP submit");
+    await waitFor(`document.querySelector("[data-upload-status]").textContent.includes("Submitted for review") && !document.querySelector("[data-upload-success-modal]").hidden`, "EMP submit");
+    assert.ok(await cdp.eval(`document.querySelector("[data-upload-success-modal]").innerText.includes("Submitted for review")`), "Submit confirmation popup must appear");
+    await cdp.eval(`document.querySelector("[data-upload-success-close]").click()`);
+    assert.equal(await cdp.eval(`document.querySelector("[data-upload-success-modal]").hidden`), true, "Done button should close confirmation popup");
 
     // Verify my-uploads shows pending
     await go("/my-uploads.html", `document.querySelectorAll(".upload-item").length === 1`);
