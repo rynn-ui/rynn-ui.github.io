@@ -441,11 +441,14 @@
 
       state.admins = results[6].docs.map(function (d) {
         return Object.assign({ uid: d.id }, d.data());
-      }).sort(function (a, b) {
-        if ((a.role === "owner") !== (b.role === "owner")) {
-          return a.role === "owner" ? -1 : 1;
-        }
-        return (a.displayName || a.email || a.uid).localeCompare(b.displayName || b.email || b.uid);
+      });
+
+      var userMap = {};
+      state.users.forEach(function (u) {
+        userMap[u.uid] = u;
+      });
+      var missingAdminProfiles = state.admins.filter(function (adm) {
+        return (!adm.email || !adm.displayName) && !userMap[adm.uid];
       });
 
       return Promise.all([
@@ -460,8 +463,32 @@
           }).catch(function () {
             appItem.versions = [];
           });
+        })),
+        Promise.all(missingAdminProfiles.map(function (adm) {
+          return db.collection("users").doc(adm.uid).get().then(function (snap) {
+            if (snap.exists) {
+              userMap[adm.uid] = Object.assign({ uid: snap.id }, snap.data());
+            }
+          }).catch(function () {});
         }))
       ]).then(function (extra) {
+        state.admins.forEach(function (adm) {
+          var profile = userMap[adm.uid];
+          if (profile) {
+            if (!adm.email && profile.email) adm.email = profile.email;
+            if (!adm.displayName && profile.displayName) adm.displayName = profile.displayName;
+          }
+          if (state.user && adm.uid === state.user.uid) {
+            if (!adm.email && state.user.email) adm.email = state.user.email;
+            if (!adm.displayName && state.user.displayName) adm.displayName = state.user.displayName;
+          }
+        });
+        state.admins.sort(function (a, b) {
+          if ((a.role === "owner") !== (b.role === "owner")) {
+            return a.role === "owner" ? -1 : 1;
+          }
+          return (a.displayName || a.email || a.uid).localeCompare(b.displayName || b.email || b.uid);
+        });
         state.pendingVersions = extra[0];
         state.loaded = true;
         if (!state.selectedRatingPluginId && state.plugins.length) {
@@ -2333,15 +2360,23 @@
       return;
     }
 
+    var userByUid = {};
+    state.users.forEach(function (u) {
+      userByUid[u.uid] = u;
+    });
+
     host.appendChild(el("h2", null, "Admin team (" + state.admins.length + ")"));
     state.admins.forEach(function (adm) {
       var isOwnerEntry = adm.role === "owner" || adm.uid === state.user.uid;
+      var matchedUser = userByUid[adm.uid] || null;
+      var resolvedEmail = adm.email || (matchedUser && matchedUser.email) || (adm.uid === state.user.uid ? state.user.email || "" : "");
+      var resolvedName = adm.displayName || (matchedUser && matchedUser.displayName) || (adm.uid === state.user.uid ? state.user.displayName || "" : "");
       var card = el("div", "card panel featured-row");
       var info = el("div", "featured-row-info");
       info.appendChild(el("span", "chip chip-small " + (isOwnerEntry ? "chip-accent" : "chip-status-approved"), isOwnerEntry ? "Owner" : "Admin"));
       var textWrap = el("div", "admin-team-text");
-      textWrap.appendChild(el("strong", null, adm.displayName || adm.email || adm.uid));
-      textWrap.appendChild(el("span", "hint", (adm.email ? adm.email + " | " : "") + "UID: " + adm.uid));
+      textWrap.appendChild(el("strong", null, resolvedName || resolvedEmail || adm.uid));
+      textWrap.appendChild(el("span", "hint", "Email: " + (resolvedEmail || "Not available") + " | UID: " + adm.uid));
       info.appendChild(textWrap);
       card.appendChild(info);
 
@@ -2349,15 +2384,15 @@
         var removeBtn = el("button", "btn btn-ghost btn-small btn-danger-outline", "Remove admin");
         removeBtn.type = "button";
         removeBtn.addEventListener("click", function () {
-          if (!window.confirm("Remove admin access for " + (adm.displayName || adm.email || adm.uid) + "?")) {
+          if (!window.confirm("Remove admin access for " + (resolvedName || resolvedEmail || adm.uid) + "?")) {
             return;
           }
           runAction("Removing admin", function () {
             var batch = db.batch();
             batch.delete(db.collection("admins").doc(adm.uid));
-            addAuditEntry(batch, "admin_remove", "admin", adm.uid, "Removed admin " + (adm.email || adm.uid));
+            addAuditEntry(batch, "admin_remove", "admin", adm.uid, "Removed admin " + (resolvedEmail || adm.uid));
             return batch.commit().then(function () {
-              setStatus("Removed admin access for " + (adm.displayName || adm.uid) + ".", "success");
+              setStatus("Removed admin access for " + (resolvedName || resolvedEmail || adm.uid) + ".", "success");
             });
           });
         });
@@ -2465,20 +2500,30 @@
         return;
       }
       runAction("Adding admin " + uid, function () {
-        var batch = db.batch();
-        batch.set(db.collection("admins").doc(uid), {
-          active: true,
-          role: "admin",
-          email: label,
-          displayName: label,
-          addedBy: state.user.uid,
-          addedAt: firebase.firestore.FieldValue.serverTimestamp()
+        var known = userByUid[uid];
+        var profilePromise = known ? Promise.resolve(known) : db.collection("users").doc(uid).get().then(function (snap) {
+          return snap.exists ? snap.data() : null;
+        }).catch(function () {
+          return null;
         });
-        addAuditEntry(batch, "admin_add", "admin", uid, "Added admin " + (label || uid));
-        return batch.commit().then(function () {
-          uidInput.value = "";
-          emailInput.value = "";
-          setStatus("Added admin " + (label || uid) + ".", "success");
+        return profilePromise.then(function (profile) {
+          var finalEmail = (label && label.indexOf("@") !== -1 ? label : "") || (profile && profile.email) || label || "";
+          var finalName = (profile && profile.displayName) || label || "";
+          var batch = db.batch();
+          batch.set(db.collection("admins").doc(uid), {
+            active: true,
+            role: "admin",
+            email: finalEmail,
+            displayName: finalName,
+            addedBy: state.user.uid,
+            addedAt: firebase.firestore.FieldValue.serverTimestamp()
+          });
+          addAuditEntry(batch, "admin_add", "admin", uid, "Added admin " + (finalEmail || finalName || uid));
+          return batch.commit().then(function () {
+            uidInput.value = "";
+            emailInput.value = "";
+            setStatus("Added admin " + (finalEmail || finalName || uid) + ".", "success");
+          });
         });
       });
     });

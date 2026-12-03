@@ -640,6 +640,7 @@ class CDP {
     await go("/admin.html", `document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 9 && document.querySelectorAll(".admin-divider-head h2").length >= 2`);
     await cdp.eval(`Array.from(document.querySelectorAll("[data-admin-tabs] .filter-tab")).find(b => b.textContent === "Admins").click()`);
     await waitFor(`document.body.innerText.includes("Admin team (")`, "admins tab reload");
+    assert.ok(await cdp.eval(`document.body.innerText.includes("Email: rynn@example.com") && document.body.innerText.includes("Email: alice@example.com")`), "Admin emails must appear in Admin team section");
     await cdp.eval(`(() => {
       window.confirm = () => true;
       const row = Array.from(document.querySelectorAll(".featured-row")).find(r => r.textContent.includes("alice@example.com"));
