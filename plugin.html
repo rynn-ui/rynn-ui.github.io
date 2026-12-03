@@ -11,18 +11,20 @@
 <meta property="og:type" content="article">
 <meta property="og:title" content="Plugin - Keyflaw">
 <meta property="og:description" content="View a Keyflaw effect package, read its version history and reviews, and download the latest approved build.">
-<meta property="og:image" content="https://rynn-ui.github.io/og-image.png">
+<meta property="og:image" content="https://rynn-ui.github.io/icons/icon-512.png">
 <meta property="og:url" content="https://rynn-ui.github.io/plugin.html">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Plugin - Keyflaw">
 <meta name="twitter:description" content="View a Keyflaw effect package, read its version history and reviews, and download the latest approved build.">
-<meta name="twitter:image" content="https://rynn-ui.github.io/og-image.png">
+<meta name="twitter:image" content="https://rynn-ui.github.io/icons/icon-512.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <script>
 (function () {
   try {
     if (localStorage.getItem("keyflaw-theme") === "dark") {
       document.documentElement.setAttribute("data-theme", "dark");
+      var tc = document.getElementById("themeColor");
+      if (tc) tc.setAttribute("content", "#07142f");
     }
   } catch (error) {}
 })();

@@ -260,8 +260,40 @@
     } catch (error) {}
   }
 
+  function configureDownloadLink(anchor, url) {
+    anchor.href = url;
+    var isSameOrigin = false;
+    try {
+      isSameOrigin = new URL(url, window.location.href).origin === window.location.origin;
+    } catch (error) {
+      isSameOrigin = false;
+    }
+    if (isSameOrigin) {
+      anchor.setAttribute("download", "");
+    } else {
+      anchor.target = "_blank";
+      anchor.rel = "noopener noreferrer";
+    }
+  }
+
+  function isReloadNavigation() {
+    try {
+      if (window.performance && typeof window.performance.getEntriesByType === "function") {
+        var entries = window.performance.getEntriesByType("navigation");
+        if (entries && entries[0] && entries[0].type === "reload") {
+          return true;
+        }
+      }
+      if (window.performance && window.performance.navigation && window.performance.navigation.type === 1) {
+        return true;
+      }
+    } catch (error) {}
+    return false;
+  }
+
   function loadCatalog() {
     var cached = readCache();
+    var reloading = isReloadNavigation();
     if (cached) {
       applyCatalog(cached.data);
       if (view === "catalog") {
@@ -271,7 +303,7 @@
         renderFeatured("app");
         renderApps();
       }
-      if (Date.now() - cached.at < CACHE_TTL) {
+      if (!reloading && Date.now() - cached.at < CACHE_TTL) {
         return Promise.resolve();
       }
     }
@@ -358,8 +390,7 @@
       });
       return link;
     }
-    link.href = url;
-    link.setAttribute("download", "");
+    configureDownloadLink(link, url);
     link.setAttribute("data-download-plugin", plugin.id);
     return link;
   }
@@ -634,8 +665,7 @@
           event.preventDefault();
         });
       } else {
-        action.href = url;
-        action.setAttribute("download", "");
+        configureDownloadLink(action, url);
         action.setAttribute("data-download-app", appId);
       }
       row.appendChild(action);
@@ -722,8 +752,7 @@
         event.preventDefault();
       });
     } else {
-      installBtn.href = latestUrl;
-      installBtn.setAttribute("download", "");
+      configureDownloadLink(installBtn, latestUrl);
       installBtn.setAttribute("data-download-app", appItem.id);
     }
     actions.appendChild(installBtn);
@@ -1126,8 +1155,7 @@
         event.preventDefault();
       });
     } else {
-      action.href = url;
-      action.setAttribute("download", "");
+      configureDownloadLink(action, url);
       action.setAttribute("data-download-plugin", plugin.id);
     }
     row.appendChild(action);
@@ -1300,6 +1328,10 @@
     }
     window.document.body.setAttribute("data-view", "plugin");
     updateMeta(plugin.name + " - Keyflaw", plugin.description || "A Keyflaw plugin package.", plugin.screenshotURL);
+    var crumbs = document.querySelector(".breadcrumb span:last-child");
+    if (crumbs && plugin.name) {
+      crumbs.textContent = plugin.name;
+    }
     clear(root);
     root.appendChild(detailHeader(plugin));
 
@@ -1419,6 +1451,10 @@
     }
     window.document.body.setAttribute("data-view", "app");
     updateMeta(appItem.name + " - Keyflaw", appItem.description || "A Keyflaw app release.", appItem.iconURL);
+    var crumbs = document.querySelector(".breadcrumb span:last-child");
+    if (crumbs && appItem.name) {
+      crumbs.textContent = appItem.name;
+    }
     clear(root);
 
     var header = node("section", "detail-hero card app-detail-hero");

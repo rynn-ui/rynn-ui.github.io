@@ -17,6 +17,8 @@
   try {
     if (localStorage.getItem("keyflaw-theme") === "dark") {
       document.documentElement.setAttribute("data-theme", "dark");
+      var tc = document.getElementById("themeColor");
+      if (tc) tc.setAttribute("content", "#07142f");
     }
   } catch (error) {}
 })();

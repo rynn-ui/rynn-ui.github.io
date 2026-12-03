@@ -23,6 +23,8 @@
   try {
     if (localStorage.getItem("keyflaw-theme") === "dark") {
       document.documentElement.setAttribute("data-theme", "dark");
+      var tc = document.getElementById("themeColor");
+      if (tc) tc.setAttribute("content", "#07142f");
     }
   } catch (error) {}
 })();
@@ -57,9 +59,9 @@
     <div class="wrap">
       <div class="catalog-tools">
         <div class="filter-tabs" role="tablist" aria-label="Filter plugins" data-filter-tabs>
-          <button class="filter-tab is-active" type="button" role="tab" aria-selected="true" data-filter-type="all">All</button>
-          <button class="filter-tab" type="button" role="tab" aria-selected="false" data-filter-type="kfplug">.kfplug</button>
-          <button class="filter-tab" type="button" role="tab" aria-selected="false" data-filter-type="kfpack">.kfpack</button>
+          <button class="filter-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="pluginGrid" data-filter-type="all">All</button>
+          <button class="filter-tab" type="button" role="tab" aria-selected="false" aria-controls="pluginGrid" data-filter-type="kfplug">.kfplug</button>
+          <button class="filter-tab" type="button" role="tab" aria-selected="false" aria-controls="pluginGrid" data-filter-type="kfpack">.kfpack</button>
         </div>
         <label class="field catalog-search">
           <span>Search</span>
@@ -76,7 +78,7 @@
         </label>
       </div>
       <p class="hint catalog-count" data-catalog-count aria-live="polite"></p>
-      <div class="plugin-grid" data-plugin-grid></div>
+      <div class="plugin-grid" id="pluginGrid" data-plugin-grid></div>
       <div class="card empty-state" data-catalog-empty>
         <span class="empty-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg>

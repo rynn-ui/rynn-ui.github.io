@@ -1,4 +1,4 @@
-const CACHE_NAME = "keyflaw-shell-v3";
+const CACHE_NAME = "keyflaw-shell-v4";
 const PRECACHE_URLS = [
   "./",
   "./index.html",
@@ -80,8 +80,21 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  if (isSameOrigin) {
+    event.respondWith(
+      fetch(req).then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+        }
+        return res;
+      }).catch(() => caches.match(req, { ignoreSearch: true }))
+    );
+    return;
+  }
+
   event.respondWith(
-    caches.match(req, { ignoreSearch: isSameOrigin }).then((cached) => {
+    caches.match(req).then((cached) => {
       const network = fetch(req).then((res) => {
         if (res && res.ok) {
           const copy = res.clone();

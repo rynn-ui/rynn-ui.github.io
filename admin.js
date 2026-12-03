@@ -2592,8 +2592,17 @@
     var refreshBtn = document.querySelector("[data-admin-refresh]");
     if (refreshBtn) {
       refreshBtn.addEventListener("click", function () {
-        runAction("Refreshing admin data", function () {
-          return Promise.resolve();
+        if (state.busy) {
+          return;
+        }
+        state.busy = true;
+        setStatus("Refreshing admin data...", "");
+        loadAllData().then(function () {
+          setStatus("Admin data refreshed.", "success");
+        }).catch(function (error) {
+          setStatus(error && error.message ? error.message : "Could not refresh admin data.", "error");
+        }).finally(function () {
+          state.busy = false;
         });
       });
     }
