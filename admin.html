@@ -58,8 +58,11 @@
 
       <section class="section" data-admin-workspace hidden>
         <div class="admin-toolbar">
-          <div class="filter-tabs admin-tabs" role="tablist" aria-label="Admin sections" data-admin-tabs></div>
-          <button class="btn btn-ghost btn-small" type="button" data-admin-refresh>Refresh</button>
+          <div class="admin-toolbar-head">
+            <span class="chip">Workspace sections</span>
+            <button class="btn btn-ghost btn-small" type="button" data-admin-refresh>Refresh</button>
+          </div>
+          <div class="admin-tabs" role="tablist" aria-label="Admin sections" data-admin-tabs></div>
         </div>
         <div class="notice-box" data-admin-status hidden role="status" aria-live="polite"></div>
         <div class="admin-body" data-admin-body></div>

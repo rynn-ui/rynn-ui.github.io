@@ -15,14 +15,14 @@
   var db = firebase.firestore();
   var WORKER_URL = window.KEYFLAW_UPLOAD_URL || "https://keyflaw-upload.kagedrop.workers.dev";
   var TABS = [
-    { id: "review", label: "Review queue" },
-    { id: "reports", label: "Reports" },
-    { id: "reviews", label: "Reviews" },
-    { id: "featured", label: "Featured" },
-    { id: "users", label: "Users" },
-    { id: "publish", label: "Publish App" },
-    { id: "published", label: "Published Apps" },
-    { id: "admins", label: "Admins", ownerOnly: true }
+    { id: "review", label: "Review queue", group: "Moderation" },
+    { id: "reports", label: "Reports", group: "Moderation" },
+    { id: "reviews", label: "Reviews", group: "Moderation" },
+    { id: "featured", label: "Featured", group: "Store & Team" },
+    { id: "users", label: "Users", group: "Store & Team" },
+    { id: "admins", label: "Admins", group: "Store & Team", ownerOnly: true },
+    { id: "publish", label: "Publish App", group: "Apps" },
+    { id: "published", label: "Published Apps", group: "Apps" }
   ];
 
   var state = {
@@ -548,25 +548,36 @@
       return (r.status || "open") === "open";
     }).length;
 
-    TABS.forEach(function (tab) {
-      if (tab.ownerOnly && !state.isOwner) {
+    var groupsOrder = ["Moderation", "Store & Team", "Apps"];
+    groupsOrder.forEach(function (groupName) {
+      var groupTabs = TABS.filter(function (tab) {
+        return tab.group === groupName && (!tab.ownerOnly || state.isOwner);
+      });
+      if (!groupTabs.length) {
         return;
       }
-      var label = tab.label;
-      if (tab.id === "review" && pendingCount > 0) {
-        label += " (" + pendingCount + ")";
-      } else if (tab.id === "reports" && openReports > 0) {
-        label += " (" + openReports + ")";
-      }
-      var btn = el("button", "filter-tab" + (state.activeTab === tab.id ? " is-active" : ""), label);
-      btn.type = "button";
-      btn.setAttribute("role", "tab");
-      btn.setAttribute("aria-selected", state.activeTab === tab.id ? "true" : "false");
-      btn.addEventListener("click", function () {
-        state.activeTab = tab.id;
-        renderWorkspace();
+      var groupBox = el("div", "card admin-nav-group");
+      groupBox.appendChild(el("span", "admin-nav-label", groupName));
+      var pills = el("div", "admin-nav-pills");
+      groupTabs.forEach(function (tab) {
+        var label = tab.label;
+        if (tab.id === "review" && pendingCount > 0) {
+          label += " (" + pendingCount + ")";
+        } else if (tab.id === "reports" && openReports > 0) {
+          label += " (" + openReports + ")";
+        }
+        var btn = el("button", "filter-tab" + (state.activeTab === tab.id ? " is-active" : ""), label);
+        btn.type = "button";
+        btn.setAttribute("role", "tab");
+        btn.setAttribute("aria-selected", state.activeTab === tab.id ? "true" : "false");
+        btn.addEventListener("click", function () {
+          state.activeTab = tab.id;
+          renderWorkspace();
+        });
+        pills.appendChild(btn);
       });
-      host.appendChild(btn);
+      groupBox.appendChild(pills);
+      host.appendChild(groupBox);
     });
   }
 

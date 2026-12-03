@@ -1738,17 +1738,72 @@ ul {
 }
 
 .admin-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
+  display: grid;
   gap: 12px;
   max-width: 1000px;
   margin: 0 auto 18px;
 }
 
+.admin-toolbar-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .admin-tabs {
-  max-width: 100%;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 1fr;
+  width: 100%;
+}
+
+.admin-nav-group {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  align-content: start;
+  border-radius: var(--radius-sm);
+}
+
+.admin-nav-group:hover {
+  transform: none;
+  box-shadow: var(--shadow-sm);
+}
+
+.admin-nav-label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  padding-left: 4px;
+}
+
+.admin-nav-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-nav-pills .filter-tab {
+  min-height: 44px;
+  padding: 0 12px;
+  background: var(--surface-2);
+  flex: 1 1 auto;
+  text-align: center;
+}
+
+.admin-nav-pills .filter-tab.is-active {
+  background: var(--brand);
+  color: #ffffff;
+}
+
+@media (min-width: 768px) {
+  .admin-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .admin-body {
