@@ -329,7 +329,6 @@
         renderCatalog();
         renderFeatured("plugin");
       } else if (view === "apps") {
-        renderFeatured("app");
         renderApps();
       }
       if (!reloading && Date.now() - cached.at < CACHE_TTL) {
@@ -354,7 +353,6 @@
         renderCatalog();
         renderFeatured("plugin");
       } else if (view === "apps") {
-        renderFeatured("app");
         renderApps();
       }
     }).catch(function () {
@@ -1056,6 +1054,23 @@
     return card;
   }
 
+  function sortedApps(apps) {
+    return apps.slice().sort(function (a, b) {
+      if (a.featured !== b.featured) {
+        return a.featured ? -1 : 1;
+      }
+      if (a.featured && b.featured) {
+        var aOrder = a.featuredOrder || 9999;
+        var bOrder = b.featuredOrder || 9999;
+        if (aOrder !== bOrder) {
+          return aOrder - bOrder;
+        }
+        return a.name.localeCompare(b.name);
+      }
+      return 0;
+    });
+  }
+
   function renderApps() {
     var grid = document.querySelector("[data-app-grid]");
     var empty = document.querySelector("[data-apps-empty]");
@@ -1063,7 +1078,7 @@
       return;
     }
     clear(grid);
-    state.apps.forEach(function (appItem, index) {
+    sortedApps(state.apps).forEach(function (appItem, index) {
       var card = appCard(appItem);
       card.style.animation = "kf-fade-up var(--dur-entrance) var(--ease-entrance) " + (Math.min(index, 8) * 0.05) + "s both";
       grid.appendChild(card);

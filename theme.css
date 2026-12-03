@@ -549,39 +549,6 @@ ul {
   font-size: clamp(1.8rem, 4.5vw, 2.8rem);
 }
 
-.store-featured {
-  max-width: 1000px;
-  margin: 0 auto 24px;
-  padding-top: 0;
-  border-top: 0;
-}
-
-.store-featured .featured-label {
-  color: var(--text-muted);
-}
-
-.store-featured .featured-card {
-  border-color: var(--line);
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--shadow-sm);
-}
-
-.store-featured .featured-card:hover {
-  border-color: var(--brand);
-  background: var(--surface);
-  box-shadow: var(--shadow-lg);
-}
-
-.store-featured .featured-card strong,
-.store-featured .featured-meta {
-  color: var(--text);
-}
-
-.store-featured .featured-author {
-  color: var(--text-soft);
-}
-
 .highlight {
   color: var(--hero-highlight);
 }
