@@ -83,6 +83,7 @@
               '<span class="auth-email" data-auth-email></span>' +
             "</div>" +
             '<a class="auth-menu-link" href="my-uploads.html" role="menuitem">My uploads</a>' +
+            '<a class="auth-menu-link" href="admin.html" role="menuitem" data-auth-admin hidden>Admin console</a>' +
             '<button class="auth-menu-link" type="button" data-auth-signout role="menuitem">Sign out</button>' +
           "</div>" +
         "</div>";

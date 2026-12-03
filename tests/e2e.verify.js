@@ -478,20 +478,25 @@ class CDP {
     })()`);
     await waitFor(`document.querySelector("[data-admin-status]").textContent.includes("Published Keyflaw v1.5.0")`, "app release");
 
-    // 3. App Store (index.html) shows Play Store card + featured app, dark theme persists
-    await go("/index.html", `document.querySelectorAll(".app-card").length === 1`);
+    // 3. App Store (index.html) shows Play Store card + featured app, dark theme persists, Admin Console tab visible only to admins
+    await go("/index.html", `document.querySelectorAll(".app-card").length === 1 && !document.querySelector('a.nav-link[href="admin.html"]').hidden`);
     assert.equal(await cdp.eval(`Boolean(document.querySelector("#plugins"))`), false);
+    assert.notEqual(await cdp.eval(`getComputedStyle(document.querySelector('a.nav-link[href="admin.html"]')).display`), "none");
     await cdp.eval(`document.querySelector("[data-theme-toggle]").click()`);
     assert.equal(await cdp.eval(`document.documentElement.getAttribute("data-theme")`), "dark");
+    await cdp.eval(`document.querySelector('a.nav-link[href="admin.html"]').click()`);
+    await waitFor(`location.pathname.endsWith("/admin.html") && document.body.getAttribute("data-page") === "admin"`, "admin nav redirect");
 
     // 4. Plugins page (plugins.html) shows approved plugin & featured hero + dark persisted
     await go("/plugins.html", `document.querySelectorAll(".plugin-card").length === 1`);
     assert.equal(await cdp.eval(`document.documentElement.getAttribute("data-theme")`), "dark");
     assert.ok(await cdp.eval(`document.querySelector("[data-featured-track]").innerText.includes("Eclipse Master Pack")`));
 
-    // 5. Plugin detail: submit review + report
+    // 5. Plugin detail: non-admin user does NOT see Admin Console tab, submits review + report
     backend.setUser("user1");
     await go("/plugin.html?id=eclipse-masterpack", `Boolean(document.querySelector("[data-review-form]")) && !document.querySelector("[data-review-form]").hidden`);
+    assert.equal(await cdp.eval(`document.querySelector('a.nav-link[href="admin.html"]').hidden`), true);
+    assert.equal(await cdp.eval(`getComputedStyle(document.querySelector('a.nav-link[href="admin.html"]')).display`), "none");
     await cdp.eval(`(() => { const f = document.querySelector("[data-review-form]"); f.querySelector("textarea").value = "Awesome pack!"; f.dispatchEvent(new Event("submit", { cancelable: true })); })()`);
     await waitFor(`document.querySelector("[data-review-message]").textContent.includes("Review saved")`, "review saved");
     await cdp.eval(`(() => { const f = document.querySelector("[data-report-form]"); f.querySelector("textarea").value = "Test report"; f.dispatchEvent(new Event("submit", { cancelable: true })); })()`);

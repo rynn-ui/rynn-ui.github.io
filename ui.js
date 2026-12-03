@@ -8,7 +8,8 @@
     { href: "index.html", label: "App Store", page: "store" },
     { href: "plugins.html", label: "Plugins", page: "plugins" },
     { href: "upload.html", label: "Uploads", page: "upload" },
-    { href: "my-uploads.html", label: "My Uploads", page: "uploads" }
+    { href: "my-uploads.html", label: "My Uploads", page: "uploads" },
+    { href: "admin.html", label: "Admin Console", page: "admin", adminOnly: true }
   ];
   var ICONS = {
     logo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16"/><path d="M18 4 9 12l9 8"/></svg>',
@@ -25,9 +26,11 @@
 
   function navLinks() {
     var page = currentPage();
+    var isAdmin = Boolean(window.KeyflawAuth && window.KeyflawAuth.current && window.KeyflawAuth.current().isAdmin);
     return LINKS.map(function (link) {
       var current = link.page === page ? ' aria-current="page"' : "";
-      return '<a class="nav-link" href="' + link.href + '"' + current + ">" + link.label + "</a>";
+      var adminAttr = link.adminOnly ? ' data-auth-admin' + (isAdmin ? "" : " hidden") : "";
+      return '<a class="nav-link" href="' + link.href + '"' + current + adminAttr + ">" + link.label + "</a>";
     }).join("");
   }
 
