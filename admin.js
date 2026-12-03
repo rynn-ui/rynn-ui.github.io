@@ -21,7 +21,8 @@
     { id: "featured", label: "Featured" },
     { id: "users", label: "Users" },
     { id: "activity", label: "Activity" },
-    { id: "apps", label: "Apps" },
+    { id: "publish", label: "Publish App" },
+    { id: "published", label: "Published Apps" },
     { id: "admins", label: "Admins", ownerOnly: true }
   ];
 
@@ -39,6 +40,8 @@
     auditFilter: "all",
     selectedRatingPluginId: "",
     expandedUserUid: "",
+    publishTargetId: "",
+    editingAppId: "",
     plugins: [],
     pendingUploads: [],
     pendingVersions: [],
@@ -177,6 +180,34 @@
     });
   }
 
+  function setLoadingModal(visible, title, note, pct) {
+    var modal = document.querySelector("[data-admin-loading]");
+    if (!modal) {
+      return;
+    }
+    modal.hidden = !visible;
+    if (!visible) {
+      return;
+    }
+    var titleEl = modal.querySelector("[data-admin-loading-title]");
+    var noteEl = modal.querySelector("[data-admin-loading-note]");
+    var fillEl = modal.querySelector("[data-admin-loading-fill]");
+    var pctEl = modal.querySelector("[data-admin-loading-pct]");
+    var clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+    if (titleEl && title) {
+      titleEl.textContent = title;
+    }
+    if (noteEl && note !== undefined) {
+      noteEl.textContent = note;
+    }
+    if (fillEl) {
+      fillEl.style.width = clamped + "%";
+    }
+    if (pctEl) {
+      pctEl.textContent = clamped + "%";
+    }
+  }
+
   function workerFetch(path, options) {
     if (!state.user) {
       return Promise.reject(new Error("Sign in required."));
@@ -195,6 +226,53 @@
           throw new Error(json.error || "Worker request failed (HTTP " + res.status + ").");
         }
         return json;
+      });
+    });
+  }
+
+  function workerUploadWithProgress(path, formData, onProgress) {
+    if (!state.user) {
+      return Promise.reject(new Error("Sign in required."));
+    }
+    return state.user.getIdToken().then(function (token) {
+      return new Promise(function (resolve, reject) {
+        var xhr = new XMLHttpRequest();
+        xhr.open("POST", WORKER_URL + path);
+        xhr.setRequestHeader("Authorization", "Bearer " + token);
+
+        xhr.upload.onprogress = function (event) {
+          if (typeof onProgress === "function") {
+            if (event.lengthComputable && event.total > 0) {
+              onProgress(Math.round((event.loaded / event.total) * 100), event.loaded, event.total);
+            } else {
+              onProgress(25, event.loaded || 0, 0);
+            }
+          }
+        };
+
+        xhr.onload = function () {
+          var json = {};
+          try {
+            json = JSON.parse(xhr.responseText || "{}");
+          } catch (error) {
+            json = {};
+          }
+          if (xhr.status >= 200 && xhr.status < 300 && json.ok !== false) {
+            resolve(json);
+          } else {
+            reject(new Error(json.error || "Upload failed (HTTP " + xhr.status + ")."));
+          }
+        };
+
+        xhr.onerror = function () {
+          reject(new Error("Network error while uploading to Worker."));
+        };
+
+        xhr.onabort = function () {
+          reject(new Error("Upload was cancelled."));
+        };
+
+        xhr.send(formData);
       });
     });
   }
@@ -410,6 +488,7 @@
     }).catch(function (error) {
       setStatus(error && error.message ? error.message : "Action failed.", "error");
     }).finally(function () {
+      setLoadingModal(false);
       state.busy = false;
     });
   }
@@ -1290,12 +1369,526 @@
     });
   }
 
-  function renderAppsTab(host) {
-    host.appendChild(el("h2", null, "Create or edit app"));
-    var appForm = el("form", "card panel upload-form");
+  function createPencilSvg() {
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.9");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    var path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z");
+    svg.appendChild(path);
+    return svg;
+  }
+
+  function inflateDeflateRaw(payload) {
+    if (typeof DecompressionStream === "undefined") {
+      return Promise.reject(new Error("Browser lacks DecompressionStream."));
+    }
+    var stream = new Blob([payload]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    return new Response(stream).arrayBuffer().then(function (buf) {
+      return new Uint8Array(buf);
+    });
+  }
+
+  function scoreApkIconPath(name) {
+    var lower = name.toLowerCase();
+    if (!/^res\/.*\.(png|webp|jpe?g)$/.test(lower) || /\.9\.png$/.test(lower)) {
+      return -1;
+    }
+    var score = 0;
+    if (/launcher|app_icon|ic_app/.test(lower)) {
+      score += 1000;
+    }
+    if (/background|monochrome|notif|statusbar/.test(lower)) {
+      score -= 600;
+    }
+    if (/foreground/.test(lower)) {
+      score += 250;
+    }
+    if (lower.indexOf("xxxhdpi") !== -1) score += 500;
+    else if (lower.indexOf("xxhdpi") !== -1) score += 400;
+    else if (lower.indexOf("xhdpi") !== -1) score += 300;
+    else if (lower.indexOf("hdpi") !== -1) score += 200;
+    else if (lower.indexOf("mdpi") !== -1) score += 100;
+    if (/\.png$/.test(lower)) score += 30;
+    else if (/\.webp$/.test(lower)) score += 20;
+    return score;
+  }
+
+  function extractApkIcons(apkFile) {
+    var tailSize = Math.min(apkFile.size, 65560);
+    return apkFile.slice(apkFile.size - tailSize, apkFile.size).arrayBuffer().then(function (tailBuf) {
+      var tailBytes = new Uint8Array(tailBuf);
+      var tailView = new DataView(tailBuf);
+      var eocd = -1;
+      for (var i = tailBytes.length - 22; i >= 0; i -= 1) {
+        if (tailView.getUint32(i, true) === 0x06054b50) {
+          eocd = i;
+          break;
+        }
+      }
+      if (eocd < 0) {
+        return [];
+      }
+      var totalEntries = tailView.getUint16(eocd + 10, true);
+      var cdSize = tailView.getUint32(eocd + 12, true);
+      var cdOffset = tailView.getUint32(eocd + 16, true);
+      if (!cdSize || cdOffset + cdSize > apkFile.size) {
+        return [];
+      }
+
+      return apkFile.slice(cdOffset, cdOffset + cdSize).arrayBuffer().then(function (cdBuf) {
+        var bytes = new Uint8Array(cdBuf);
+        var view = new DataView(cdBuf);
+        var decoder = new TextDecoder("utf-8");
+        var offset = 0;
+        var launcherHits = [];
+        var fallbackHits = [];
+
+        for (var idx = 0; idx < totalEntries && offset + 46 <= bytes.length; idx += 1) {
+          if (view.getUint32(offset, true) !== 0x02014b50) {
+            break;
+          }
+          var flags = view.getUint16(offset + 8, true);
+          var method = view.getUint16(offset + 10, true);
+          var compressedSize = view.getUint32(offset + 20, true);
+          var uncompressedSize = view.getUint32(offset + 24, true);
+          var nameLen = view.getUint16(offset + 28, true);
+          var extraLen = view.getUint16(offset + 30, true);
+          var commentLen = view.getUint16(offset + 32, true);
+          var localOffset = view.getUint32(offset + 42, true);
+          var name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLen));
+          offset += 46 + nameLen + extraLen + commentLen;
+
+          if ((flags & 1) || (method !== 0 && method !== 8) || compressedSize <= 0 || compressedSize > 600000) {
+            continue;
+          }
+          var score = scoreApkIconPath(name);
+          if (score >= 1000) {
+            launcherHits.push({
+              name: name,
+              method: method,
+              compressedSize: compressedSize,
+              localOffset: localOffset,
+              score: score + Math.min(200, Math.round(uncompressedSize / 512))
+            });
+          } else if (score >= 0 && uncompressedSize >= 1024 && uncompressedSize <= 300000) {
+            fallbackHits.push({
+              name: name,
+              method: method,
+              compressedSize: compressedSize,
+              localOffset: localOffset,
+              score: score + Math.min(200, Math.round(uncompressedSize / 512))
+            });
+          }
+        }
+
+        var chosen = (launcherHits.length ? launcherHits : fallbackHits).sort(function (a, b) {
+          return b.score - a.score;
+        }).slice(0, 4);
+
+        return Promise.all(chosen.map(function (entry) {
+          var maxSliceEnd = Math.min(apkFile.size, entry.localOffset + 4096 + entry.compressedSize);
+          return apkFile.slice(entry.localOffset, maxSliceEnd).arrayBuffer().then(function (lBuf) {
+            var lBytes = new Uint8Array(lBuf);
+            var lView = new DataView(lBuf);
+            if (lBytes.length < 30 || lView.getUint32(0, true) !== 0x04034b50) {
+              return null;
+            }
+            var lNameLen = lView.getUint16(26, true);
+            var lExtraLen = lView.getUint16(28, true);
+            var dataStart = 30 + lNameLen + lExtraLen;
+            var payload = lBytes.subarray(dataStart, dataStart + entry.compressedSize);
+            var rawPromise = entry.method === 0 ? Promise.resolve(payload) : inflateDeflateRaw(payload);
+            return rawPromise.then(function (outBytes) {
+              var lower = entry.name.toLowerCase();
+              var mime = /\.webp$/.test(lower) ? "image/webp" : (/\.jpe?g$/.test(lower) ? "image/jpeg" : "image/png");
+              var blobUrl = URL.createObjectURL(new Blob([outBytes], { type: mime }));
+              return new Promise(function (resolve) {
+                var img = new Image();
+                img.onload = function () {
+                  resolve({
+                    name: entry.name.split("/").pop(),
+                    path: entry.name,
+                    blobUrl: blobUrl,
+                    img: img,
+                    width: img.naturalWidth || 0,
+                    height: img.naturalHeight || 0
+                  });
+                };
+                img.onerror = function () {
+                  URL.revokeObjectURL(blobUrl);
+                  resolve(null);
+                };
+                img.src = blobUrl;
+              });
+            });
+          }).catch(function () {
+            return null;
+          });
+        })).then(function (decoded) {
+          return decoded.filter(function (item) {
+            return item && item.width >= 32 && item.height >= 32;
+          }).sort(function (a, b) {
+            var aSq = Math.abs(a.width - a.height) <= 4 ? 1 : 0;
+            var bSq = Math.abs(b.width - b.height) <= 4 ? 1 : 0;
+            if (aSq !== bSq) return bSq - aSq;
+            return (b.width * b.height) - (a.width * a.height);
+          });
+        });
+      });
+    }).catch(function () {
+      return [];
+    });
+  }
+
+  function createLogoCropper(options) {
+    var opts = options || {};
+    var box = el("div", "logo-cropper");
+    var workspace = el("div", "logo-cropper-workspace");
+    var stage = el("div", "logo-cropper-stage");
+    var canvas = el("canvas", "logo-cropper-canvas");
+    canvas.width = 336;
+    canvas.height = 336;
+    stage.appendChild(canvas);
+    workspace.appendChild(stage);
+
+    var controls = el("div", "logo-cropper-controls");
+    var statusText = el("p", "hint", opts.initialUrl ? "Current logo loaded. Upload an APK or pick PNG/JPG to replace and crop." : "Upload an .apk above to auto-extract its icon, or choose a .png/.jpg file to crop.");
+
+    var fileInput = el("input", "input");
+    fileInput.type = "file";
+    fileInput.accept = ".png,.jpg,.jpeg,.webp";
+
+    var zoomWrap = el("label", "field");
+    var zoomLabel = el("span", null, "Crop zoom: 1.00x (drag preview to position)");
+    var zoomInput = el("input", "logo-cropper-zoom");
+    zoomInput.type = "range";
+    zoomInput.min = "1";
+    zoomInput.max = "3";
+    zoomInput.step = "0.05";
+    zoomInput.value = "1";
+    zoomInput.disabled = true;
+    zoomWrap.appendChild(zoomLabel);
+    zoomWrap.appendChild(zoomInput);
+
+    var btnRow = el("div", "logo-cropper-actions");
+    var centerBtn = el("button", "btn btn-ghost btn-small", "Center crop");
+    centerBtn.type = "button";
+    centerBtn.disabled = true;
+    var clearCropBtn = el("button", "btn btn-ghost btn-small", "Clear logo");
+    clearCropBtn.type = "button";
+    btnRow.appendChild(centerBtn);
+    btnRow.appendChild(clearCropBtn);
+
+    controls.appendChild(fileInput);
+    controls.appendChild(zoomWrap);
+    controls.appendChild(btnRow);
+    controls.appendChild(statusText);
+    workspace.appendChild(controls);
+    box.appendChild(workspace);
+
+    var candidatesHost = el("div", "logo-cropper-thumbs");
+    candidatesHost.hidden = true;
+    box.appendChild(candidatesHost);
+
+    var cropState = {
+      img: null,
+      dirty: false,
+      existingUrl: opts.initialUrl || "",
+      zoom: 1,
+      offsetX: 0,
+      offsetY: 0,
+      candidateUrls: [],
+      dragging: false,
+      dragStartX: 0,
+      dragStartY: 0,
+      originX: 0,
+      originY: 0
+    };
+
+    function revokeCandidates() {
+      cropState.candidateUrls.forEach(function (u) {
+        try { URL.revokeObjectURL(u); } catch (e) {}
+      });
+      cropState.candidateUrls = [];
+    }
+
+    function drawPlaceholder(label) {
+      var ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#e8eefc";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#1836b8";
+      ctx.font = "700 22px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label || "NO LOGO", canvas.width / 2, canvas.height / 2);
+    }
+
+    function renderToContext(ctx, size) {
+      ctx.clearRect(0, 0, size, size);
+      if (!cropState.img) {
+        return;
+      }
+      var img = cropState.img;
+      var baseScale = Math.max(size / img.naturalWidth, size / img.naturalHeight);
+      var scale = baseScale * cropState.zoom;
+      var drawW = img.naturalWidth * scale;
+      var drawH = img.naturalHeight * scale;
+      var maxX = Math.max(0, (drawW - size) / 2);
+      var maxY = Math.max(0, (drawH - size) / 2);
+      var clampedX = Math.max(-maxX, Math.min(maxX, cropState.offsetX * (size / canvas.width)));
+      var clampedY = Math.max(-maxY, Math.min(maxY, cropState.offsetY * (size / canvas.height)));
+      if (size === canvas.width) {
+        cropState.offsetX = clampedX;
+        cropState.offsetY = clampedY;
+      }
+      var x = (size - drawW) / 2 + clampedX;
+      var y = (size - drawH) / 2 + clampedY;
+      ctx.drawImage(img, x, y, drawW, drawH);
+    }
+
+    function redraw() {
+      if (cropState.img) {
+        zoomInput.disabled = false;
+        centerBtn.disabled = false;
+        renderToContext(canvas.getContext("2d"), canvas.width);
+      } else {
+        zoomInput.disabled = true;
+        centerBtn.disabled = true;
+        drawPlaceholder(cropState.existingUrl ? "CURRENT LOGO" : "NO LOGO");
+      }
+      zoomLabel.textContent = "Crop zoom: " + cropState.zoom.toFixed(2) + "x (drag preview to position)";
+    }
+
+    function loadExistingUrl(url) {
+      cropState.existingUrl = url || "";
+      cropState.img = null;
+      cropState.dirty = false;
+      redraw();
+      if (!url) {
+        return;
+      }
+      var preview = new Image();
+      preview.crossOrigin = "anonymous";
+      preview.onload = function () {
+        if (!cropState.dirty && cropState.existingUrl === url) {
+          cropState.img = preview;
+          cropState.zoom = 1;
+          cropState.offsetX = 0;
+          cropState.offsetY = 0;
+          redraw();
+        }
+      };
+      preview.onerror = function () {
+        drawPlaceholder("SAVED LOGO");
+      };
+      preview.src = url;
+    }
+
+    stage.addEventListener("pointerdown", function (e) {
+      if (!cropState.img) {
+        return;
+      }
+      cropState.dragging = true;
+      cropState.dragStartX = e.clientX;
+      cropState.dragStartY = e.clientY;
+      cropState.originX = cropState.offsetX;
+      cropState.originY = cropState.offsetY;
+      if (stage.setPointerCapture) {
+        stage.setPointerCapture(e.pointerId);
+      }
+    });
+
+    stage.addEventListener("pointermove", function (e) {
+      if (!cropState.dragging || !cropState.img) {
+        return;
+      }
+      var rect = stage.getBoundingClientRect();
+      var scaleFactor = rect.width ? (canvas.width / rect.width) : 2;
+      cropState.offsetX = cropState.originX + (e.clientX - cropState.dragStartX) * scaleFactor;
+      cropState.offsetY = cropState.originY + (e.clientY - cropState.dragStartY) * scaleFactor;
+      cropState.dirty = true;
+      redraw();
+    });
+
+    function endDrag() {
+      cropState.dragging = false;
+    }
+    stage.addEventListener("pointerup", endDrag);
+    stage.addEventListener("pointercancel", endDrag);
+
+    zoomInput.addEventListener("input", function () {
+      cropState.zoom = parseFloat(zoomInput.value) || 1;
+      zoomInput.value = String(cropState.zoom);
+      cropState.dirty = true;
+      redraw();
+    });
+
+    centerBtn.addEventListener("click", function () {
+      cropState.zoom = 1;
+      cropState.offsetX = 0;
+      cropState.offsetY = 0;
+      zoomInput.value = "1";
+      cropState.dirty = true;
+      redraw();
+    });
+
+    clearCropBtn.addEventListener("click", function () {
+      fileInput.value = "";
+      revokeCandidates();
+      clear(candidatesHost);
+      candidatesHost.hidden = true;
+      cropState.img = null;
+      cropState.dirty = false;
+      cropState.existingUrl = "";
+      statusText.textContent = "Logo cleared. Pick a PNG/JPG or upload an APK to add one.";
+      redraw();
+    });
+
+    fileInput.addEventListener("change", function () {
+      var file = fileInput.files && fileInput.files[0];
+      if (!file) {
+        return;
+      }
+      if (!/\.(png|jpe?g|webp)$/i.test(file.name || "")) {
+        fileInput.value = "";
+        setStatus("Only .png, .jpg, or .webp images are allowed for logo cropping.", "error");
+        return;
+      }
+      var objectUrl = URL.createObjectURL(file);
+      revokeCandidates();
+      cropState.candidateUrls.push(objectUrl);
+      clear(candidatesHost);
+      candidatesHost.hidden = true;
+      var img = new Image();
+      img.onload = function () {
+        cropState.img = img;
+        cropState.dirty = true;
+        cropState.zoom = 1;
+        cropState.offsetX = 0;
+        cropState.offsetY = 0;
+        zoomInput.value = "1";
+        statusText.textContent = "Cropping " + file.name + " (" + img.naturalWidth + "x" + img.naturalHeight + "). Drag or zoom to adjust.";
+        redraw();
+      };
+      img.onerror = function () {
+        setStatus("Could not load selected image file.", "error");
+      };
+      img.src = objectUrl;
+    });
+
+    if (opts.initialUrl) {
+      loadExistingUrl(opts.initialUrl);
+    } else {
+      redraw();
+    }
+
+    return {
+      element: box,
+      loadExistingUrl: loadExistingUrl,
+      setApkCandidates: function (items) {
+        revokeCandidates();
+        clear(candidatesHost);
+        if (!items || !items.length) {
+          candidatesHost.hidden = true;
+          statusText.textContent = "No raster icon found in this APK. Choose a .png or .jpg above to crop your logo.";
+          return;
+        }
+        items.forEach(function (it) {
+          cropState.candidateUrls.push(it.blobUrl);
+        });
+        function selectItem(item, activeBtn) {
+          cropState.img = item.img;
+          cropState.dirty = true;
+          cropState.zoom = 1;
+          cropState.offsetX = 0;
+          cropState.offsetY = 0;
+          zoomInput.value = "1";
+          statusText.textContent = "Extracted from APK: " + item.name + " (" + item.width + "x" + item.height + "). Adjust crop or click Publish.";
+          Array.prototype.forEach.call(candidatesHost.querySelectorAll(".logo-thumb-pick"), function (btn) {
+            btn.classList.toggle("is-selected", btn === activeBtn);
+          });
+          redraw();
+        }
+        candidatesHost.hidden = false;
+        items.forEach(function (item, index) {
+          var pickBtn = el("button", "logo-thumb-pick" + (index === 0 ? " is-selected" : ""));
+          pickBtn.type = "button";
+          var thumb = el("img");
+          thumb.src = item.blobUrl;
+          thumb.alt = item.name;
+          pickBtn.appendChild(thumb);
+          pickBtn.appendChild(el("span", null, item.width + "x" + item.height));
+          pickBtn.addEventListener("click", function () {
+            selectItem(item, pickBtn);
+          });
+          candidatesHost.appendChild(pickBtn);
+          if (index === 0) {
+            selectItem(item, pickBtn);
+          }
+        });
+      },
+      hasNewCrop: function () {
+        return Boolean(cropState.dirty && cropState.img);
+      },
+      getExistingUrl: function () {
+        return cropState.existingUrl;
+      },
+      exportPngBlob: function () {
+        if (!cropState.img) {
+          return Promise.resolve(null);
+        }
+        var outCanvas = document.createElement("canvas");
+        outCanvas.width = 512;
+        outCanvas.height = 512;
+        renderToContext(outCanvas.getContext("2d"), 512);
+        return new Promise(function (resolve, reject) {
+          if (typeof outCanvas.toBlob === "function") {
+            outCanvas.toBlob(function (blob) {
+              if (blob) {
+                resolve(blob);
+              } else {
+                reject(new Error("Could not export cropped PNG."));
+              }
+            }, "image/png");
+          } else {
+            resolve(null);
+          }
+        });
+      }
+    };
+  }
+
+  function renderPublishAppTab(host) {
+    var targetApp = state.publishTargetId
+      ? state.apps.filter(function (a) { return a.id === state.publishTargetId; })[0] || null
+      : null;
+
+    host.appendChild(el("h2", null, targetApp ? "Release new version: " + targetApp.name : "Publish App"));
+
+    if (targetApp) {
+      var banner = el("div", "publish-context-bar");
+      banner.appendChild(el("span", null, "Releasing next version for " + targetApp.name + " (" + targetApp.id + ")."));
+      var resetTargetBtn = el("button", "btn btn-ghost btn-small", "Start new app");
+      resetTargetBtn.type = "button";
+      resetTargetBtn.addEventListener("click", function () {
+        state.publishTargetId = "";
+        renderWorkspace();
+      });
+      banner.appendChild(resetTargetBtn);
+      host.appendChild(banner);
+    }
+
+    var form = el("form", "card panel upload-form");
     var fields = el("div", "upload-fields");
 
-    function makeInput(label, placeholder, value) {
+    function makeField(label, placeholder, value) {
       var f = el("label", "field");
       f.appendChild(el("span", null, label));
       var input = el("input", "input");
@@ -1306,231 +1899,426 @@
       return input;
     }
 
-    var idInput = makeInput("App ID", "keyflaw", "");
-    var nameInput = makeInput("App name", "Keyflaw", "");
-    var orderInput = makeInput("Featured order", "1", "0");
-    orderInput.type = "number";
-    var uploadedIconURL = "";
-    var iconUploadPromise = null;
-
-    var iconUploadField = el("label", "field");
-    iconUploadField.appendChild(el("span", null, "App icon (.png or .jpg)"));
-    var iconFileInput = el("input", "input");
-    iconFileInput.type = "file";
-    iconFileInput.accept = ".png,.jpg,.jpeg";
-    var iconHint = el("span", "hint", "Optional. PNG or JPG up to 2 MB.");
-    iconFileInput.addEventListener("change", function () {
-      var file = iconFileInput.files && iconFileInput.files[0];
-      if (!file) {
-        return;
-      }
-      if (!/\.(png|jpe?g)$/i.test(file.name || "")) {
-        iconFileInput.value = "";
-        setStatus("Only .png or .jpg images are allowed.", "error");
-        return;
-      }
-      var assetName = slugify(idInput.value || nameInput.value || "app-icon");
-      iconHint.textContent = "Uploading " + file.name + "...";
-      setStatus("Uploading icon...", "");
-      var formData = new FormData();
-      formData.append("file", file);
-      formData.append("name", assetName);
-      iconUploadPromise = workerFetch("/admin/upload-asset", {
-        method: "POST",
-        body: formData
-      }).then(function (res) {
-        if (res && res.url) {
-          uploadedIconURL = res.url;
-          iconHint.textContent = "Uploaded: " + file.name;
-        }
-        setStatus("Icon uploaded. Click Save app to apply.", "success");
-      }).catch(function (error) {
-        iconHint.textContent = "Upload failed. Try again.";
-        setStatus(error && error.message ? error.message : "Icon upload failed.", "error");
-      }).finally(function () {
-        iconUploadPromise = null;
-      });
+    var nameInput = makeField("App name", "Keyflaw", targetApp ? targetApp.name : "");
+    var idInput = makeField("App ID", "keyflaw", targetApp ? targetApp.id : "");
+    var idTouched = Boolean(targetApp);
+    idInput.addEventListener("input", function () {
+      idTouched = idInput.value.trim().length > 0;
     });
-    iconUploadField.appendChild(iconFileInput);
-    iconUploadField.appendChild(iconHint);
-    fields.appendChild(iconUploadField);
+    nameInput.addEventListener("input", function () {
+      if (!idTouched && !targetApp) {
+        idInput.value = slugify(nameInput.value);
+      }
+    });
+
+    var orderInput = makeField("Featured order", "0", targetApp ? String(targetApp.featuredOrder || 0) : "0");
+    orderInput.type = "number";
+
+    var verInput = makeField("Version", targetApp && targetApp.versions && targetApp.versions[0] ? targetApp.versions[0].version : "1.0.0", "");
+    var tagInput = makeField("Release tag", "v1.0.0", "");
+
+    var urlField = el("label", "field upload-field-wide");
+    urlField.appendChild(el("span", null, "Direct APK URL (GitHub Releases, MediaFire link, etc.)"));
+    var urlInput = el("input", "input");
+    urlInput.placeholder = "https://github.com/.../app.apk or https://www.mediafire.com/file/...";
+    urlField.appendChild(urlInput);
+    fields.appendChild(urlField);
+
+    var apkField = el("label", "field upload-field-wide");
+    apkField.appendChild(el("span", null, "Or upload .apk file (extracts app icon & uploads to GitHub Releases)"));
+    var apkInput = el("input", "input");
+    apkInput.type = "file";
+    apkInput.accept = ".apk";
+    var apkHint = el("span", "hint", "Optional if providing a Direct APK URL. Max 100 MB via Worker.");
+    apkField.appendChild(apkInput);
+    apkField.appendChild(apkHint);
+    fields.appendChild(apkField);
 
     var descField = el("label", "field upload-field-wide");
     descField.appendChild(el("span", null, "Description"));
     var descInput = el("textarea", "textarea");
     descInput.rows = 2;
+    descInput.value = targetApp ? (targetApp.description || "") : "";
     descField.appendChild(descInput);
     fields.appendChild(descField);
-    appForm.appendChild(fields);
+
+    var notesField = el("label", "field upload-field-wide");
+    notesField.appendChild(el("span", null, "Changelog"));
+    var notesInput = el("textarea", "textarea");
+    notesInput.rows = 3;
+    notesInput.placeholder = "What is new in this release...";
+    notesField.appendChild(notesInput);
+    fields.appendChild(notesField);
+
+    form.appendChild(fields);
 
     var pinLabel = el("label", "check-field");
     var pinInput = el("input");
     pinInput.type = "checkbox";
+    pinInput.checked = Boolean(targetApp && targetApp.featured);
     pinLabel.appendChild(pinInput);
     pinLabel.appendChild(el("span", null, "Pin to featured hero"));
-    appForm.appendChild(pinLabel);
+    form.appendChild(pinLabel);
 
-    var saveAppBtn = el("button", "btn btn-primary btn-small", "Save app");
-    saveAppBtn.type = "submit";
-    appForm.appendChild(saveAppBtn);
+    var logoHeading = el("label", "field");
+    logoHeading.appendChild(el("span", null, "App logo & crop editor (.png / .jpg or auto-extracted from .apk)"));
+    var cropper = createLogoCropper({
+      initialUrl: targetApp ? (targetApp.iconURL || "") : ""
+    });
+    logoHeading.appendChild(cropper.element);
+    form.appendChild(logoHeading);
 
-    appForm.addEventListener("submit", function (event) {
+    apkInput.addEventListener("change", function () {
+      var file = apkInput.files && apkInput.files[0];
+      if (!file) {
+        apkHint.textContent = "Optional if providing a Direct APK URL. Max 100 MB via Worker.";
+        return;
+      }
+      if (file.size > 100 * 1024 * 1024) {
+        apkHint.textContent = "Selected APK is over 100 MB. Host it on GitHub Releases or MediaFire and paste the Direct APK URL above.";
+      } else {
+        apkHint.textContent = "Selected " + file.name + " (" + Math.max(1, Math.round(file.size / 1024)) + " KB). Scanning APK for icon...";
+      }
+      extractApkIcons(file).then(function (icons) {
+        cropper.setApkCandidates(icons);
+        if (file.size <= 100 * 1024 * 1024) {
+          apkHint.textContent = icons.length
+            ? "Selected " + file.name + ". Extracted icon loaded into cropper below."
+            : "Selected " + file.name + ". No raster icon found inside APK - pick a PNG/JPG below if needed.";
+        }
+      });
+    });
+
+    var publishBtn = el("button", "btn btn-primary", "Publish");
+    publishBtn.type = "submit";
+    form.appendChild(publishBtn);
+
+    form.addEventListener("submit", function (event) {
       event.preventDefault();
-      var appId = slugify(idInput.value || nameInput.value);
       var appName = nameInput.value.trim();
+      var appId = slugify(idInput.value || appName);
+      var version = verInput.value.trim();
+      var tag = tagInput.value.trim() || ("v" + version);
+      var changelog = notesInput.value.trim();
+      var apkFile = apkInput.files && apkInput.files[0];
+      var manualUrl = urlInput.value.trim();
+
       if (!appName) {
         setStatus("App name is required.", "error");
         return;
       }
-      runAction("Saving app " + appId, function () {
-        return Promise.resolve(iconUploadPromise).then(function () {
-          var existing = state.apps.filter(function (a) {
-            return a.id === appId;
-          })[0];
-          var finalIcon = uploadedIconURL || (existing && existing.iconURL) || "";
+      if (!version) {
+        setStatus("Version is required.", "error");
+        return;
+      }
+      if (!apkFile && !safeUrl(manualUrl)) {
+        setStatus("Choose an .apk file or enter a valid Direct APK URL.", "error");
+        return;
+      }
+      if (apkFile && apkFile.size > 100 * 1024 * 1024 && !safeUrl(manualUrl)) {
+        setStatus("APK exceeds 100 MB Worker limit. Paste a GitHub or MediaFire Direct APK URL instead.", "error");
+        return;
+      }
+
+      var existing = state.apps.filter(function (a) {
+        return a.id === appId;
+      })[0];
+      var maxCode = 0;
+      if (existing && Array.isArray(existing.versions)) {
+        existing.versions.forEach(function (v) {
+          maxCode = Math.max(maxCode, Number(v.versionCode) || 0);
+        });
+      }
+      var nextVersionCode = maxCode + 1;
+
+      runAction("Publishing " + appName + " v" + version, function () {
+        setLoadingModal(true, "Preparing publish...", "Checking app metadata and icon...", 5);
+        var finalIconUrl = cropper.getExistingUrl() || (existing && existing.iconURL) || "";
+
+        var iconStep = Promise.resolve();
+        if (cropper.hasNewCrop()) {
+          iconStep = cropper.exportPngBlob().then(function (blob) {
+            if (!blob) {
+              return;
+            }
+            setLoadingModal(true, "Uploading app logo...", "Uploading cropped 512x512 PNG logo...", 15);
+            var iconForm = new FormData();
+            iconForm.append("file", blob, appId + ".png");
+            iconForm.append("name", appId);
+            return workerUploadWithProgress("/admin/upload-asset", iconForm, function (pct) {
+              setLoadingModal(true, "Uploading app logo...", "Uploading cropped logo (" + pct + "%)", 10 + Math.round(pct * 0.2));
+            }).then(function (res) {
+              if (res && res.url) {
+                finalIconUrl = res.url;
+              }
+            });
+          });
+        }
+
+        return iconStep.then(function () {
+          if (apkFile) {
+            setLoadingModal(true, "Uploading APK...", "Uploading " + apkFile.name + " to GitHub Releases...", 32);
+            var apkForm = new FormData();
+            apkForm.append("file", apkFile);
+            apkForm.append("tag", tag);
+            apkForm.append("name", appName + " " + version);
+            apkForm.append("body", changelog);
+            return workerUploadWithProgress("/admin/release", apkForm, function (pct) {
+              var overall = 30 + Math.round(pct * 0.55);
+              setLoadingModal(
+                true,
+                pct >= 100 ? "Creating GitHub Release..." : "Uploading APK (" + pct + "%)",
+                pct >= 100 ? "Attaching APK asset to GitHub Release..." : "Sending " + apkFile.name + " (" + pct + "%)",
+                overall
+              );
+            });
+          }
+          setLoadingModal(true, "Linking APK download...", "Saving release URL...", 80);
+          return Promise.resolve({
+            assetUrl: safeUrl(manualUrl),
+            size: 0
+          });
+        }).then(function (rel) {
+          setLoadingModal(true, "Updating App Store...", "Writing version and rebuilding storefront catalog...", 92);
+          var verDocId = slugify("v-" + version + "-" + nextVersionCode);
           var batch = db.batch();
           batch.set(db.collection("apps").doc(appId), {
             name: appName,
-            iconURL: finalIcon ? safeUrl(finalIcon) : "",
+            iconURL: finalIconUrl ? safeUrl(finalIconUrl) : "",
             description: descInput.value.trim(),
             featured: pinInput.checked,
             featuredOrder: parseInt(orderInput.value, 10) || 0,
             downloadCount: existing ? Number(existing.downloadCount) || 0 : 0
           }, { merge: true });
-          addAuditEntry(batch, "edit", "app", appId, "Saved app listing " + appName);
-          return batch.commit().then(rebuildCatalog).then(function () {
-            setStatus("Saved app " + appName + ".", "success");
+          batch.set(db.collection("apps").doc(appId).collection("versions").doc(verDocId), {
+            version: version,
+            versionCode: nextVersionCode,
+            changelog: changelog,
+            releaseAssetURL: rel.assetUrl,
+            size: Number(rel.size) || 0,
+            releaseDate: firebase.firestore.FieldValue.serverTimestamp()
           });
+          addAuditEntry(batch, "release", "app", appId, "Published v" + version + " (" + tag + ")");
+          return batch.commit();
+        }).then(rebuildCatalog).then(function () {
+          setLoadingModal(true, "Published!", appName + " v" + version + " is live.", 100);
+          state.publishTargetId = "";
+          setStatus("Published " + appName + " v" + version + " and updated catalog.", "success");
         });
       });
     });
-    host.appendChild(appForm);
 
-    host.appendChild(el("h2", null, "Published apps (" + state.apps.length + ")"));
+    host.appendChild(form);
+  }
+
+  function renderPublishedAppsTab(host) {
+    host.appendChild(el("h2", null, "Published Apps (" + state.apps.length + ")"));
     if (!state.apps.length) {
-      host.appendChild(el("div", "card panel", "No apps created yet. Create one above to publish APK releases."));
+      host.appendChild(el("div", "card panel", "No apps published yet. Use the Publish App tab to publish your first APK."));
       return;
     }
 
     state.apps.forEach(function (appItem) {
       var card = el("article", "card panel admin-item");
-      var head = el("div", "upload-item-head");
-      head.appendChild(el("h3", null, appItem.name + " (" + appItem.id + ")"));
-      var editBtn = el("button", "btn btn-ghost btn-small", "Load into editor");
+      var head = el("div", "published-app-head");
+      var main = el("div", "published-app-main");
+      if (appItem.iconURL) {
+        var thumb = el("img", "published-app-thumb");
+        thumb.src = appItem.iconURL;
+        thumb.alt = "";
+        main.appendChild(thumb);
+      }
+      var info = el("div", "admin-team-text");
+      info.appendChild(el("strong", null, (appItem.name || appItem.id) + " (" + appItem.id + ")"));
+      var latestVer = Array.isArray(appItem.versions) && appItem.versions[0] ? "v" + appItem.versions[0].version : "No versions";
+      info.appendChild(el("span", "hint", latestVer + " | " + formatNumber(appItem.downloadCount || 0) + " downloads" + (appItem.featured ? " | Featured #" + (appItem.featuredOrder || 0) : "")));
+      main.appendChild(info);
+      head.appendChild(main);
+
+      var actions = el("div", "published-app-actions");
+      var isEditing = state.editingAppId === appItem.id;
+      var editBtn = el("button", "btn btn-ghost btn-small icon-action-btn");
       editBtn.type = "button";
+      editBtn.setAttribute("aria-label", "Edit app");
+      editBtn.setAttribute("title", "Edit app details");
+      editBtn.appendChild(createPencilSvg());
       editBtn.addEventListener("click", function () {
-        idInput.value = appItem.id;
-        nameInput.value = appItem.name || "";
-        uploadedIconURL = appItem.iconURL || "";
-        iconFileInput.value = "";
-        iconHint.textContent = uploadedIconURL ? "Current icon loaded. Choose a file to replace it." : "Optional. PNG or JPG up to 2 MB.";
-        orderInput.value = String(appItem.featuredOrder || 0);
-        descInput.value = appItem.description || "";
-        pinInput.checked = Boolean(appItem.featured);
-        appForm.scrollIntoView({ behavior: "smooth" });
+        state.editingAppId = isEditing ? "" : appItem.id;
+        renderWorkspace();
       });
-      head.appendChild(editBtn);
+      actions.appendChild(editBtn);
+
+      var releaseBtn = el("button", "btn btn-primary btn-small", "Release new version");
+      releaseBtn.type = "button";
+      releaseBtn.addEventListener("click", function () {
+        state.publishTargetId = appItem.id;
+        state.activeTab = "publish";
+        renderWorkspace();
+      });
+      actions.appendChild(releaseBtn);
+      head.appendChild(actions);
       card.appendChild(head);
 
-      var verForm = el("form", "upload-fields");
-      function vField(label, placeholder, value) {
-        var f = el("label", "field");
-        f.appendChild(el("span", null, label));
-        var inp = el("input", "input");
-        inp.placeholder = placeholder;
-        inp.value = value || "";
-        f.appendChild(inp);
-        verForm.appendChild(f);
-        return inp;
-      }
+      if (isEditing) {
+        var editForm = el("form", "upload-form");
+        var editFields = el("div", "upload-fields");
 
-      var verInput = vField("Version", "1.5.0", "");
-      var codeInput = vField("Version code", "15", "");
-      codeInput.type = "number";
-      var tagInput = vField("Release tag", "v1.5.0", "");
-      var urlInput = vField("Direct APK URL (optional if uploading file)", "https://github.com/.../app.apk", "");
-
-      var fileField = el("label", "field upload-field-wide");
-      fileField.appendChild(el("span", null, "APK file (uploads to GitHub Releases via Worker)"));
-      var apkInput = el("input", "input");
-      apkInput.type = "file";
-      apkInput.accept = ".apk";
-      fileField.appendChild(apkInput);
-      verForm.appendChild(fileField);
-
-      var notesField = el("label", "field upload-field-wide");
-      notesField.appendChild(el("span", null, "Changelog"));
-      var notesInput = el("textarea", "textarea");
-      notesInput.rows = 2;
-      notesField.appendChild(notesInput);
-      verForm.appendChild(notesField);
-
-      var pubBtn = el("button", "btn btn-primary btn-small", "Publish version");
-      pubBtn.type = "submit";
-      verForm.appendChild(pubBtn);
-
-      verForm.addEventListener("submit", function (event) {
-        event.preventDefault();
-        var version = verInput.value.trim();
-        var versionCode = parseInt(codeInput.value, 10) || 1;
-        var tag = tagInput.value.trim() || ("v" + version);
-        var changelog = notesInput.value.trim();
-        var file = apkInput.files && apkInput.files[0];
-        var manualUrl = urlInput.value.trim();
-
-        if (!version) {
-          setStatus("Version is required.", "error");
-          return;
-        }
-        if (!file && !safeUrl(manualUrl)) {
-          setStatus("Choose an .apk file to upload or enter a valid release asset URL.", "error");
-          return;
+        function eField(label, val, type) {
+          var f = el("label", "field");
+          f.appendChild(el("span", null, label));
+          var inp = el("input", "input");
+          if (type) inp.type = type;
+          inp.value = val || "";
+          f.appendChild(inp);
+          editFields.appendChild(f);
+          return inp;
         }
 
-        runAction("Publishing " + appItem.name + " v" + version, function () {
-          var uploadStep;
-          if (file) {
-            var formData = new FormData();
-            formData.append("file", file);
-            formData.append("tag", tag);
-            formData.append("name", appItem.name + " " + version);
-            formData.append("body", changelog);
-            uploadStep = workerFetch("/admin/release", {
-              method: "POST",
-              body: formData
-            });
-          } else {
-            uploadStep = Promise.resolve({
-              assetUrl: safeUrl(manualUrl),
-              size: 0
-            });
+        var eName = eField("App name", appItem.name || "");
+        var eOrder = eField("Featured order", String(appItem.featuredOrder || 0), "number");
+
+        var eDescField = el("label", "field upload-field-wide");
+        eDescField.appendChild(el("span", null, "Description"));
+        var eDesc = el("textarea", "textarea");
+        eDesc.rows = 2;
+        eDesc.value = appItem.description || "";
+        eDescField.appendChild(eDesc);
+        editFields.appendChild(eDescField);
+        editForm.appendChild(editFields);
+
+        var ePinLabel = el("label", "check-field");
+        var ePin = el("input");
+        ePin.type = "checkbox";
+        ePin.checked = Boolean(appItem.featured);
+        ePinLabel.appendChild(ePin);
+        ePinLabel.appendChild(el("span", null, "Pin to featured hero"));
+        editForm.appendChild(ePinLabel);
+
+        var editCropper = createLogoCropper({ initialUrl: appItem.iconURL || "" });
+        editForm.appendChild(editCropper.element);
+
+        var editBtnRow = el("div", "plugin-actions");
+        var saveEditBtn = el("button", "btn btn-primary btn-small", "Save changes");
+        saveEditBtn.type = "submit";
+        var cancelEditBtn = el("button", "btn btn-ghost btn-small", "Cancel");
+        cancelEditBtn.type = "button";
+        cancelEditBtn.addEventListener("click", function () {
+          state.editingAppId = "";
+          renderWorkspace();
+        });
+        var deleteAppBtn = el("button", "btn btn-ghost btn-small btn-danger-outline", "Delete app");
+        deleteAppBtn.type = "button";
+        deleteAppBtn.addEventListener("click", function () {
+          if (!window.confirm("Delete " + (appItem.name || appItem.id) + " and all its version records?")) {
+            return;
           }
-
-          return uploadStep.then(function (rel) {
-            var verDocId = slugify("v-" + version + "-" + versionCode);
+          runAction("Deleting app " + appItem.id, function () {
             var batch = db.batch();
-            batch.set(db.collection("apps").doc(appItem.id).collection("versions").doc(verDocId), {
-              version: version,
-              versionCode: versionCode,
-              changelog: changelog,
-              releaseAssetURL: rel.assetUrl,
-              size: Number(rel.size) || 0,
-              releaseDate: firebase.firestore.FieldValue.serverTimestamp()
+            (appItem.versions || []).forEach(function (v) {
+              if (v.id) {
+                batch.delete(db.collection("apps").doc(appItem.id).collection("versions").doc(v.id));
+              }
             });
-            addAuditEntry(batch, "release", "app", appItem.id, "Published v" + version + " (" + tag + ")");
-            return batch.commit();
-          }).then(rebuildCatalog).then(function () {
-            setStatus("Published " + appItem.name + " v" + version + " and updated catalog.", "success");
+            batch.delete(db.collection("apps").doc(appItem.id));
+            addAuditEntry(batch, "delete", "app", appItem.id, "Deleted app listing");
+            return batch.commit().then(rebuildCatalog).then(function () {
+              state.editingAppId = "";
+              setStatus("Deleted app " + (appItem.name || appItem.id) + ".", "success");
+            });
           });
         });
-      });
 
-      card.appendChild(verForm);
+        editBtnRow.appendChild(saveEditBtn);
+        editBtnRow.appendChild(cancelEditBtn);
+        editBtnRow.appendChild(deleteAppBtn);
+        editForm.appendChild(editBtnRow);
+
+        editForm.addEventListener("submit", function (event) {
+          event.preventDefault();
+          var nextName = eName.value.trim();
+          if (!nextName) {
+            setStatus("App name is required.", "error");
+            return;
+          }
+          runAction("Updating " + nextName, function () {
+            var iconUrl = editCropper.getExistingUrl();
+            var iconTask = Promise.resolve();
+            if (editCropper.hasNewCrop()) {
+              setLoadingModal(true, "Uploading app logo...", "Uploading cropped PNG logo...", 25);
+              iconTask = editCropper.exportPngBlob().then(function (blob) {
+                if (!blob) return;
+                var fd = new FormData();
+                fd.append("file", blob, appItem.id + ".png");
+                fd.append("name", appItem.id);
+                return workerUploadWithProgress("/admin/upload-asset", fd, function (pct) {
+                  setLoadingModal(true, "Uploading app logo...", "Uploading (" + pct + "%)", Math.max(15, pct));
+                }).then(function (res) {
+                  if (res && res.url) {
+                    iconUrl = res.url;
+                  }
+                });
+              });
+            }
+            return iconTask.then(function () {
+              var batch = db.batch();
+              batch.set(db.collection("apps").doc(appItem.id), {
+                name: nextName,
+                iconURL: iconUrl ? safeUrl(iconUrl) : "",
+                description: eDesc.value.trim(),
+                featured: ePin.checked,
+                featuredOrder: parseInt(eOrder.value, 10) || 0,
+                downloadCount: Number(appItem.downloadCount) || 0
+              }, { merge: true });
+              addAuditEntry(batch, "edit", "app", appItem.id, "Updated app details for " + nextName);
+              return batch.commit();
+            }).then(rebuildCatalog).then(function () {
+              state.editingAppId = "";
+              setStatus("Updated " + nextName + ".", "success");
+            });
+          });
+        });
+
+        card.appendChild(editForm);
+      }
 
       if (Array.isArray(appItem.versions) && appItem.versions.length) {
         var vList = el("div", "upload-versions");
         appItem.versions.forEach(function (v) {
-          vList.appendChild(el("div", "upload-version-row", "v" + v.version + " (code " + (v.versionCode || 0) + ") - " + (v.changelog || "No changelog")));
+          var vRow = el("div", "upload-version-row admin-candidate-row");
+          var vMeta = el("div", "admin-team-text");
+          vMeta.appendChild(el("strong", null, "v" + v.version + " (build " + (v.versionCode || 0) + ")"));
+          vMeta.appendChild(el("span", "hint", v.changelog || "No changelog"));
+          vRow.appendChild(vMeta);
+
+          var vBtns = el("div", "published-app-actions");
+          var linkUrl = safeUrl(v.releaseAssetURL || "");
+          if (linkUrl) {
+            var apkLink = el("a", "btn btn-ghost btn-small", "APK link");
+            apkLink.href = linkUrl;
+            apkLink.target = "_blank";
+            apkLink.rel = "noopener noreferrer";
+            vBtns.appendChild(apkLink);
+          }
+          if (isEditing && v.id) {
+            var delVerBtn = el("button", "btn btn-ghost btn-small btn-danger-outline", "Delete version");
+            delVerBtn.type = "button";
+            delVerBtn.addEventListener("click", function () {
+              if (!window.confirm("Delete version v" + v.version + " from " + (appItem.name || appItem.id) + "?")) {
+                return;
+              }
+              runAction("Deleting v" + v.version, function () {
+                var batch = db.batch();
+                batch.delete(db.collection("apps").doc(appItem.id).collection("versions").doc(v.id));
+                addAuditEntry(batch, "delete", "app_version", appItem.id, "Deleted app version v" + v.version);
+                return batch.commit().then(rebuildCatalog).then(function () {
+                  setStatus("Deleted v" + v.version + ".", "success");
+                });
+              });
+            });
+            vBtns.appendChild(delVerBtn);
+          }
+          vRow.appendChild(vBtns);
+          vList.appendChild(vRow);
         });
         card.appendChild(vList);
       }
@@ -1733,8 +2521,10 @@
       renderUsersTab(body);
     } else if (state.activeTab === "activity") {
       renderActivityTab(body);
-    } else if (state.activeTab === "apps") {
-      renderAppsTab(body);
+    } else if (state.activeTab === "publish") {
+      renderPublishAppTab(body);
+    } else if (state.activeTab === "published") {
+      renderPublishedAppsTab(body);
     } else if (state.activeTab === "admins") {
       renderAdminsTab(body);
     }

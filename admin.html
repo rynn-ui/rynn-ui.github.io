@@ -128,8 +128,8 @@
             <span class="empty-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
             </span>
-            <h3>Apps</h3>
-            <p>Create app listings and publish APK versions with changelogs.</p>
+            <h3>Publish &amp; manage apps</h3>
+            <p>Publish APK releases in one step with logo cropping, and manage existing app versions.</p>
             <span class="chip">Waiting for data</span>
           </article>
         </div>
@@ -137,6 +137,20 @@
     </div>
   </section>
 </main>
+
+<div class="loading-modal" data-admin-loading hidden role="dialog" aria-modal="true" aria-labelledby="adminLoadingTitle">
+  <div class="card panel loading-modal-card">
+    <div class="loading-modal-head">
+      <span class="loading-spinner" aria-hidden="true"></span>
+      <h2 id="adminLoadingTitle" data-admin-loading-title>Uploading...</h2>
+    </div>
+    <p class="hint" data-admin-loading-note>Please keep this tab open while publishing.</p>
+    <div class="progress-bar">
+      <div class="progress-fill" data-admin-loading-fill style="width: 0%"></div>
+    </div>
+    <div class="loading-modal-pct" data-admin-loading-pct>0%</div>
+  </div>
+</div>
 
 <footer class="site-footer">
   <div class="wrap footer-inner">

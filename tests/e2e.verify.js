@@ -44,7 +44,10 @@ function makeUpdatedEmpBuffer() {
     }
     files.push({ name, data: plain });
   }
-  // Build simple store ZIP
+  return buildSimpleStoreZip(files);
+}
+
+function buildSimpleStoreZip(files) {
   const parts = [];
   const cds = [];
   let offset = 0;
@@ -80,6 +83,11 @@ function makeUpdatedEmpBuffer() {
   return Buffer.concat([...parts, cdBuf, eocdOut]);
 }
 
+function makeSampleApkBuffer() {
+  const png = fs.readFileSync(path.join(ROOT, "icons/icon-192.png"));
+  return buildSimpleStoreZip([{ name: "res/mipmap-xxxhdpi-v4/ic_launcher.png", data: png }]);
+}
+
 function createSharedBackend() {
   const store = {
     "admins/admin1": { active: true, role: "owner" },
@@ -89,6 +97,7 @@ function createSharedBackend() {
   };
   let currentUid = "user1";
   const updatedEmpBuf = makeUpdatedEmpBuffer();
+  const sampleApkBuf = makeSampleApkBuffer();
 
   function listCol(prefix) {
     const depth = prefix.split("/").length;
@@ -99,6 +108,7 @@ function createSharedBackend() {
 
   return {
     updatedEmpBuf,
+    sampleApkBuf,
     setUser(uid) { currentUid = uid; },
     getUser() {
       const u = store["users/" + currentUid] || { displayName: currentUid, email: currentUid + "@example.com" };
@@ -114,6 +124,11 @@ function createSharedBackend() {
           if (body.uid) currentUid = body.uid;
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify(this.getUser()));
+          return;
+        }
+        if (url.pathname === "/__mock/worker/admin/upload-asset") {
+          res.writeHead(201, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ ok: true, path: "files/assets/keyflaw.png", url: "/icons/icon-192.png" }));
           return;
         }
         if (url.pathname === "/__mock/worker/admin/release") {
@@ -344,6 +359,11 @@ class CDP {
       res.end(backend.updatedEmpBuf);
       return;
     }
+    if (pathname === "/__sample.apk") {
+      res.writeHead(200, { "Content-Type": "application/vnd.android.package-archive" });
+      res.end(backend.sampleApkBuf);
+      return;
+    }
     const rel = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
     const full = path.resolve(ROOT, decodeURIComponent(rel));
     if (!full.startsWith(ROOT) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) {
@@ -437,9 +457,9 @@ class CDP {
     await go("/my-uploads.html", `document.querySelectorAll(".upload-item").length === 1`);
     assert.ok(await cdp.eval(`document.querySelector(".upload-item").innerText.includes("pending")`));
 
-    // 2. Owner accepts EMP, verifies .kfpack/.kfplug dividers, pins featured, and creates App + Release
+    // 2. Owner accepts EMP, verifies .kfpack/.kfplug dividers, pins featured, and uses Publish App + Published Apps
     backend.setUser("admin1");
-    await go("/admin.html", `!document.querySelector("[data-admin-workspace]").hidden && document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 8 && document.querySelectorAll(".admin-divider-head h2").length >= 2`);
+    await go("/admin.html", `!document.querySelector("[data-admin-workspace]").hidden && document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 9 && document.querySelectorAll(".admin-divider-head h2").length >= 2`);
     const reviewQueueCheck = await cdp.eval(`(() => {
       const headings = Array.from(document.querySelectorAll(".admin-divider-head h2")).map(h => h.textContent);
       return headings.some(t => t.startsWith(".kfpack Review Queue")) && headings.some(t => t.startsWith(".kfplug Review Queue"));
@@ -453,30 +473,50 @@ class CDP {
     await cdp.eval(`(() => { const row = document.querySelector(".featured-row"); row.querySelector("input[type=checkbox]").checked = true; row.querySelector("input[type=number]").value = "1"; row.querySelector("button").click(); })()`);
     await waitFor(`document.querySelector("[data-admin-status]").textContent.includes("Updated featured")`, "admin feature");
 
-    // Create App + publish v1.5.0
-    await cdp.eval(`document.querySelectorAll("[data-admin-tabs] .filter-tab")[6].click()`);
+    // Publish App single-card flow: extract icon from APK -> auto-load cropper -> Publish with loading modal
+    await cdp.eval(`Array.from(document.querySelectorAll("[data-admin-tabs] .filter-tab")).find(b => b.textContent === "Publish App").click()`);
+    await waitFor(`document.body.innerText.includes("Publish App") && !!document.querySelector(".logo-cropper")`, "publish app tab");
+    await cdp.eval(`(async () => {
+      const form = document.querySelector("[data-admin-body] form");
+      const inputs = form.querySelectorAll("input");
+      inputs[0].value = "Keyflaw";
+      inputs[1].value = "keyflaw";
+      inputs[2].value = "1";
+      inputs[3].value = "1.5.0";
+      inputs[4].value = "v1.5.0";
+      const areas = form.querySelectorAll("textarea");
+      areas[0].value = "Official mobile editor.";
+      areas[1].value = "Initial release";
+      form.querySelector('input[type="checkbox"]').checked = true;
+      const buf = await fetch("${baseUrl}/__sample.apk").then(r => r.arrayBuffer());
+      const dt = new DataTransfer();
+      dt.items.add(new File([buf], "keyflaw-1.5.0.apk", { type: "application/vnd.android.package-archive" }));
+      const apkInp = form.querySelector('input[accept=".apk"]');
+      apkInp.files = dt.files;
+      apkInp.dispatchEvent(new Event("change"));
+    })()`);
+    await waitFor(`!!document.querySelector(".logo-thumb-pick")`, "apk icon auto-extracted into cropper");
+    await cdp.eval(`document.querySelector("[data-admin-body] form button[type='submit']").click()`);
+    await waitFor(`document.querySelector("[data-admin-status]").textContent.includes("Published Keyflaw v1.5.0") && document.querySelector("[data-admin-loading]").hidden`, "publish app v1.5.0");
+
+    // Published Apps tab: click Pencil icon to open inline editor, then Release new version (v1.6.0 via MediaFire link)
+    await cdp.eval(`Array.from(document.querySelectorAll("[data-admin-tabs] .filter-tab")).find(b => b.textContent === "Published Apps").click()`);
+    await waitFor(`!!document.querySelector('[aria-label="Edit app"]')`, "published apps list");
+    await cdp.eval(`document.querySelector('[aria-label="Edit app"]').click()`);
+    await waitFor(`Array.from(document.querySelectorAll("button")).some(b => b.textContent === "Save changes")`, "pencil inline editor");
+    await cdp.eval(`Array.from(document.querySelectorAll("button")).find(b => b.textContent === "Cancel").click()`);
+    await cdp.eval(`Array.from(document.querySelectorAll("button")).find(b => b.textContent === "Release new version").click()`);
+    await waitFor(`document.body.innerText.includes("Releasing next version for Keyflaw")`, "release new version prefill");
     await cdp.eval(`(() => {
       const form = document.querySelector("[data-admin-body] form");
       const inputs = form.querySelectorAll("input");
-      inputs[0].value = "keyflaw";
-      inputs[1].value = "Keyflaw";
-      form.querySelector("textarea").value = "Official mobile editor.";
-      form.querySelector("input[type=checkbox]").checked = true;
-      form.dispatchEvent(new Event("submit", { cancelable: true }));
+      inputs[3].value = "1.6.0";
+      inputs[4].value = "v1.6.0";
+      inputs[5].value = "https://www.mediafire.com/file/demo123/keyflaw-1.6.0.apk/file";
+      form.querySelectorAll("textarea")[1].value = "Hotfix release";
+      form.querySelector("button[type='submit']").click();
     })()`);
-    await waitFor(`document.querySelector("[data-admin-status]").textContent.includes("Saved app")`, "app create");
-    await cdp.eval(`(() => {
-      const forms = document.querySelectorAll("[data-admin-body] form");
-      const vForm = forms[1];
-      const inputs = vForm.querySelectorAll("input");
-      inputs[0].value = "1.5.0";
-      inputs[1].value = "15";
-      inputs[2].value = "v1.5.0";
-      inputs[3].value = "https://github.com/rynn-ui/rynn-ui.github.io/releases/download/v1.5.0/keyflaw-1.5.0.apk";
-      vForm.querySelector("textarea").value = "Initial release";
-      vForm.dispatchEvent(new Event("submit", { cancelable: true }));
-    })()`);
-    await waitFor(`document.querySelector("[data-admin-status]").textContent.includes("Published Keyflaw v1.5.0")`, "app release");
+    await waitFor(`document.querySelector("[data-admin-status]").textContent.includes("Published Keyflaw v1.6.0")`, "publish new version v1.6.0");
 
     // 3. App Store (index.html) shows Play Store card + featured app, dark theme persists, Admin Console tab visible only to admins
     await go("/index.html", `document.querySelectorAll(".app-card").length === 1 && !document.querySelector('a.nav-link[href="admin.html"]').hidden`);
@@ -583,7 +623,7 @@ class CDP {
     })()`);
     await waitFor(`document.querySelector("[data-admin-status]").textContent.includes("is now an admin.")`, "owner grant admin");
     backend.setUser("user1");
-    await go("/admin.html", `!document.querySelector("[data-admin-workspace]").hidden && document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 7 && Array.from(document.querySelectorAll("button")).some(b => b.textContent === "Reject")`);
+    await go("/admin.html", `!document.querySelector("[data-admin-workspace]").hidden && document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 8 && Array.from(document.querySelectorAll("button")).some(b => b.textContent === "Reject")`);
     await cdp.eval(`(() => {
       const card = Array.from(document.querySelectorAll(".admin-item")).find(c => /aether_cc|Aether CC/i.test(c.textContent));
       Array.from(card.querySelectorAll("button")).find(b => b.textContent === "Reject").click();
@@ -597,7 +637,7 @@ class CDP {
     })()`);
     await waitFor(`document.querySelector("[data-admin-status]").textContent.includes("Rejected aether_cc")`, "admin reject with reason");
     backend.setUser("admin1");
-    await go("/admin.html", `document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 8 && document.querySelectorAll(".admin-divider-head h2").length >= 2`);
+    await go("/admin.html", `document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 9 && document.querySelectorAll(".admin-divider-head h2").length >= 2`);
     await cdp.eval(`Array.from(document.querySelectorAll("[data-admin-tabs] .filter-tab")).find(b => b.textContent === "Admins").click()`);
     await waitFor(`document.body.innerText.includes("Admin team (")`, "admins tab reload");
     await cdp.eval(`(() => {
@@ -613,7 +653,7 @@ class CDP {
 
     // 8. Ban flow: admin bans user1 -> upload.html blocks user1
     backend.setUser("admin1");
-    await go("/admin.html", `document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 8`);
+    await go("/admin.html", `document.querySelectorAll("[data-admin-tabs] .filter-tab").length === 9`);
     await cdp.eval(`document.querySelectorAll("[data-admin-tabs] .filter-tab")[4].click()`);
     await cdp.eval(`(() => {
       const cards = Array.from(document.querySelectorAll(".admin-item"));
